@@ -29,14 +29,10 @@ export const ADMIN_MODULES: {
   icon: typeof Settings2
   href: string
   openUrl?: string
-  /** Sidebar grouping separates related administration areas. */
-  sidebarGroup?: string
-  /** Hidden from the navigation entirely unless the viewer is a full Arda administrator. */
-  adminOnly?: boolean
 }[] = [
   {
     key: 'access',
-    label: 'Arda Access',
+    label: 'People & access',
     description: 'People, permission groups, and access preview',
     icon: Users,
     href: '#/admin/access',
@@ -47,8 +43,6 @@ export const ADMIN_MODULES: {
     description: 'Prioritized work, ownership, notes, and completion history',
     icon: ListChecks,
     href: '#/admin/raid-log/board',
-    sidebarGroup: 'Operations',
-    adminOnly: true,
   },
   {
     key: 'errors',
@@ -56,8 +50,6 @@ export const ADMIN_MODULES: {
     description: 'Recorded system failures, impact, and diagnostic references',
     icon: CircleAlert,
     href: '#/admin/errors/overview',
-    sidebarGroup: 'System',
-    adminOnly: true,
   },
   {
     key: 'project-tracker',
@@ -82,7 +74,6 @@ export const ADMIN_MODULES: {
     icon: Calculator,
     href: '#/admin/estimating/overview',
     openUrl: resolveModuleApplicationUrl(window.location, 5160),
-    sidebarGroup: 'Estimating',
   },
   {
     key: 'integrations',
@@ -90,7 +81,6 @@ export const ADMIN_MODULES: {
     description: 'Protected credentials for connected systems',
     icon: KeyRound,
     href: '#/admin/integrations/api-keys',
-    sidebarGroup: 'Integrations',
   },
   {
     key: 'api-customizer',
@@ -98,8 +88,6 @@ export const ADMIN_MODULES: {
     description: 'Fulcrum data catalogue and custom Excel reports',
     icon: TableProperties,
     href: '#/admin/api-customizer/overview',
-    sidebarGroup: 'Data tools',
-    adminOnly: true,
   },
   {
     key: 'quality-assurance',
@@ -115,8 +103,6 @@ export const ADMIN_MODULES: {
     description: 'Assistant and idle activity across every module',
     icon: MessageCircleQuestion,
     href: '#/admin/benny/settings',
-    sidebarGroup: 'Assistant',
-    adminOnly: true,
   },
 ]
 
@@ -126,8 +112,8 @@ export const ARDA_ACCESS_SECTIONS: {
   icon: typeof Settings2
   href: string
 }[] = [
-  { key: 'groups', label: 'Permission groups', icon: ShieldCheck, href: '#/admin/access' },
   { key: 'people', label: 'People', icon: Users, href: '#/admin/access/people' },
+  { key: 'groups', label: 'Permission groups', icon: ShieldCheck, href: '#/admin/access' },
   { key: 'preview', label: 'Access preview', icon: Eye, href: '#/admin/access/preview' },
 ]
 
@@ -160,3 +146,83 @@ export const QUALITY_SECTIONS: {
   { key: 'teams', label: 'Teams', icon: Users },
   { key: 'shipping-import', label: 'Shipping Excel Import', icon: UploadCloud },
 ]
+
+export interface AdminNavigationLink {
+  label: string
+  href: string
+  icon: typeof Settings2
+}
+
+interface AdminNavigationBlock {
+  label?: string
+  links: AdminNavigationLink[]
+}
+
+export interface AdminNavigationGroup {
+  key: 'access' | 'applications' | 'operations' | 'system'
+  title: string
+  blocks: AdminNavigationBlock[]
+}
+
+interface AdminNavigationPermissions {
+  isArdaAdmin: boolean
+  canSeeBenny: boolean
+  canManageGroups: boolean
+  canManageUsers: boolean
+  canPreviewAccess: boolean
+  canOpenTrackerSection: (section: ProjectTrackerAdminSection) => boolean
+  canViewEngineeringSettings: boolean
+  canManageEstimating: boolean
+  canViewQualitySettings: boolean
+  canManageQualityTeams: boolean
+  canImportQualityShipments: boolean
+}
+
+function moduleLink(key: AdminModuleKey) {
+  return ADMIN_MODULES.find((module) => module.key === key)!
+}
+
+export function buildAdminNavigation(access: AdminNavigationPermissions) {
+  const accessLinks = ARDA_ACCESS_SECTIONS.filter(({ key }) => {
+    if (key === 'people') return access.canManageUsers
+    if (key === 'groups') return access.canManageGroups
+    return access.canPreviewAccess
+  })
+  const trackerLinks = PROJECT_TRACKER_SECTIONS.filter(({ key }) => access.canOpenTrackerSection(key))
+    .map((item) => ({ ...item, href: `#/admin/project-tracker/${item.key}` }))
+  const engineeringLinks = access.canViewEngineeringSettings
+    ? ENGINEERING_SECTIONS.map((item) => ({ ...item, href: `#/admin/engineering/${item.key}` }))
+    : []
+  const qualityLinks = QUALITY_SECTIONS.filter(({ key }) => {
+    if (key === 'shipping-import') return access.canImportQualityShipments
+    return access.canViewQualitySettings && (key !== 'teams' || access.canManageQualityTeams)
+  }).map((item) => ({ ...item, href: `#/admin/quality-assurance/${item.key}` }))
+
+  const applicationBlocks = [
+    { module: moduleLink('project-tracker'), label: 'Project Tracker', links: trackerLinks },
+    { module: moduleLink('engineering'), label: 'Engineering', links: engineeringLinks },
+    { module: moduleLink('estimating'), links: access.canManageEstimating ? [moduleLink('estimating')] : [] },
+    { module: moduleLink('quality-assurance'), label: 'Quality Assurance', links: qualityLinks },
+  ].filter(({ links }) => links.length > 0)
+  const operationLinks = access.isArdaAdmin ? [moduleLink('raid-log')] : []
+  const systemLinks = [
+    ...(access.isArdaAdmin ? [moduleLink('errors'), moduleLink('integrations'), moduleLink('api-customizer')] : []),
+    ...(access.canSeeBenny ? [moduleLink('benny')] : []),
+  ]
+  const groups: AdminNavigationGroup[] = [
+    { key: 'access', title: 'People & access', blocks: [{ links: accessLinks }] },
+    { key: 'applications', title: 'Application settings', blocks: applicationBlocks },
+    { key: 'operations', title: 'Operations', blocks: [{ links: operationLinks }] },
+    { key: 'system', title: 'System & integrations', blocks: [{ links: systemLinks }] },
+  ]
+
+  return {
+    groups: groups.filter(({ blocks }) => blocks.some(({ links }) => links.length > 0)),
+    applicationLinks: applicationBlocks.map(({ module, links }) => ({
+      label: module.label,
+      href: (links.find(({ href }) => href === module.href) ?? links[0]).href,
+    })),
+    operationLinks,
+    systemLinks,
+  }
+}

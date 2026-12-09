@@ -36,5 +36,12 @@ test('preview and download are pinned to the selected version, including latest'
 
 test('imported revisions display their original date even when imported years later', () => {
   assert.equal(revisionOptionLabel({ id: 15, label: 'Initial', sourceRevision: 'Initial', isCurrent: false,
-    capturedUtc: '2026-12-09T10:00:00Z', revisionDate: '2020-01-18' }), 'Initial · 01/18/2020')
+    capturedUtc: '2026-12-09T10:00:00Z', revisionDate: '2020-01-18' }, 1), 'Initial · 01/18/2020')
+})
+
+test('saved versions stay distinguishable without exposing sync timestamps', () => {
+  const version = { id: 19, label: 'Arda capture', sourceRevision: null, isCurrent: false, capturedUtc: '2026-12-09T10:00:00Z' }
+  assert.equal(revisionOptionLabel(version, 1), 'Saved version 1')
+  assert.equal(revisionOptionLabel({ ...version, sourceRevision: 'Rev A' }, 2), 'Rev A · Saved version 2')
+  assert.equal(revisionOptionLabel({ ...version, isCurrent: true }, 3), 'Current version')
 })

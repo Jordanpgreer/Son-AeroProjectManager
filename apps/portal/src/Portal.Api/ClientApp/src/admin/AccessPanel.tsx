@@ -3,29 +3,22 @@ import type { FormEvent } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
-  ChevronDown,
   Plus,
   Save,
   Search,
-  ShieldCheck,
-  UserRound,
 } from 'lucide-react'
 import { toErrorMessage, trackerApi } from './api'
-import { orderPeopleForSetup } from './accessPeople'
+import { filterPeopleForSetup, peopleStatusFromHash } from './accessPeople'
+import type { PeopleStatusFilter, UserDraft } from './accessPeople'
 import { GroupCreationWizard, GroupEditor } from './AccessGroupManagement'
 import type { AccessGroupTemplate, NewAccessGroup } from './AccessGroupManagement'
+import AccessPersonRow from './AccessPersonRow'
 import { useUnsavedChangesGuard } from './workflow/useWorkflowLeaveGuard'
 import type {
   AccessGroup,
   AccessOverview,
   RegisteredUser,
 } from './types'
-
-interface UserDraft {
-  displayName: string
-  groupIds: number[]
-  isActive: boolean
-}
 
 function sameNumbers(left: number[], right: number[]) {
   return left.length === right.length && left.every((value, index) => value === right[index])
@@ -35,36 +28,20 @@ function sameStrings(left: string[], right: string[]) {
   return left.length === right.length && left.every((value, index) => value === right[index])
 }
 
-function accountKey(value: string | null) {
-  return value?.trim().replaceAll('/', '\\').toLowerCase() ?? ''
-}
-
-function initials(name: string) {
-  const words = name.trim().split(/\s+/).filter(Boolean)
-  if (!words.length) return '?'
-  return `${words[0][0]}${words.length > 1 ? words.at(-1)?.[0] : words[0][1] ?? ''}`.toUpperCase()
-}
-
-function formatLastSeen(value: string) {
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime()) || date.getUTCFullYear() <= 1970) return 'Never signed in'
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  }).format(date)
-}
-
 export default function AccessPanel({
   currentAccountName,
   canManageUsers,
   canManageGroups,
   view,
+  onAccessChanged,
+  verificationBlocked = false,
 }: {
   currentAccountName: string | null
   canManageUsers: boolean
   canManageGroups: boolean
   view: 'people' | 'groups'
+  onAccessChanged?: () => void
+  verificationBlocked?: boolean
 }) {
   const [overview, setOverview] = useState<AccessOverview | null>(null)
   const [loading, setLoading] = useState(true)
@@ -72,15 +49,21 @@ export default function AccessPanel({
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   const [search, setSearch] = useState('')
+  const [peopleStatus, setPeopleStatus] = useState<PeopleStatusFilter>(() => peopleStatusFromHash(window.location.hash))
   const [groupSearch, setGroupSearch] = useState('')
   const [userDrafts, setUserDrafts] = useState<Record<number, UserDraft>>({})
   const [groupDrafts, setGroupDrafts] = useState<Record<number, string[]>>({})
   const [newUser, setNewUser] = useState({ accountName: '', displayName: '' })
+  const [showNewUser, setShowNewUser] = useState(false)
+  const [creatingUser, setCreatingUser] = useState(false)
   const [showGroupWizard, setShowGroupWizard] = useState(false)
   const [groupTemplate, setGroupTemplate] = useState<AccessGroupTemplate | null>(null)
   const [creatingGroup, setCreatingGroup] = useState(false)
   const [deletingGroupId, setDeletingGroupId] = useState<number | null>(null)
   const leaveDialogRef = useRef<HTMLDialogElement>(null)
+  const addAccountRef = useRef<HTMLButtonElement>(null)
+  const addGroupRef = useRef<HTMLButtonElement>(null)
+  const mutating = verificationBlocked || saving || creatingUser || creatingGroup || deletingGroupId !== null
 
   async function load(preserveDrafts = false) {
     setLoading(true)
@@ -115,6 +98,12 @@ export default function AccessPanel({
     void load()
   }, [])
 
+  useEffect(() => {
+    const syncPeopleStatus = () => setPeopleStatus(peopleStatusFromHash(window.location.hash))
+    window.addEventListener('hashchange', syncPeopleStatus)
+    return () => window.removeEventListener('hashchange', syncPeopleStatus)
+  }, [])
+
   const dirtyUserIds = useMemo(() => (overview?.users ?? []).filter((user) => {
     const draft = userDrafts[user.id]
     return draft && (
@@ -134,12 +123,7 @@ export default function AccessPanel({
 
   const pendingCount = dirtyUserIds.length + dirtyGroupIds.length
   const leaveGuard = useUnsavedChangesGuard(pendingCount > 0)
-  const filteredUsers = orderPeopleForSetup((overview?.users ?? []).filter((user) => {
-    const query = search.trim().toLowerCase()
-    return !query
-      || user.displayName.toLowerCase().includes(query)
-      || user.accountName.toLowerCase().includes(query)
-  }))
+  const filteredUsers = filterPeopleForSetup(overview?.users ?? [], search, peopleStatus)
   const pendingSetupCount = (overview?.users ?? []).filter((user) => user.isPendingSetup).length
   const filteredGroups = (overview?.groups ?? []).filter((group) => {
     const query = groupSearch.trim().toLowerCase()
@@ -166,7 +150,8 @@ export default function AccessPanel({
 
   async function createUser(event: FormEvent) {
     event.preventDefault()
-    if (!canManageUsers) return
+    if (!canManageUsers || mutating) return
+    setCreatingUser(true)
     setError(null)
     setMessage(null)
     try {
@@ -180,15 +165,20 @@ export default function AccessPanel({
         }),
       })
       setNewUser({ accountName: '', displayName: '' })
-      setMessage('User registered. Assign shared access groups below.')
+      setShowNewUser(false)
+      addAccountRef.current?.focus()
+      setMessage('Account added. Open the person’s entry to assign permission groups.')
+      onAccessChanged?.()
       await load(true)
     } catch (cause) {
       setError(toErrorMessage(cause))
+    } finally {
+      setCreatingUser(false)
     }
   }
 
   async function createGroup(group: NewAccessGroup) {
-    if (!canManageGroups) return
+    if (!canManageGroups || mutating) return
     setCreatingGroup(true)
     setError(null)
     setMessage(null)
@@ -202,11 +192,11 @@ export default function AccessPanel({
           permissions: group.permissions,
         }),
       })
-      setShowGroupWizard(false)
-      setGroupTemplate(null)
+      closeGroupWizard()
       setMessage(groupTemplate
         ? `${group.name} was duplicated from ${groupTemplate.sourceName} with ${group.permissions.length} permissions. No people were assigned.`
-        : `${group.name} was created with ${group.permissions.length} permissions. Assign people from the Registered users directory.`)
+        : `${group.name} was created with ${group.permissions.length} permissions. Assign members from People.`)
+      onAccessChanged?.()
       await load(true)
     } catch (cause) {
       setError(toErrorMessage(cause))
@@ -216,7 +206,7 @@ export default function AccessPanel({
   }
 
   async function deleteGroup(group: AccessGroup) {
-    if (!canManageGroups || deletingGroupId !== null) return false
+    if (!canManageGroups || mutating) return false
     if (Object.values(userDrafts).some((draft) => draft.groupIds.includes(group.id))) {
       setError(`Remove ${group.name} from all pending user assignments and save those changes before deleting the group.`)
       return false
@@ -227,6 +217,7 @@ export default function AccessPanel({
     try {
       await trackerApi<void>(`/api/admin/groups/${group.id}`, { method: 'DELETE' })
       setMessage(`${group.name} was deleted.`)
+      onAccessChanged?.()
       await load(true)
       return true
     } catch (cause) {
@@ -238,10 +229,11 @@ export default function AccessPanel({
   }
 
   async function saveAll() {
-    if (!overview || !pendingCount || saving) return false
+    if (!overview || !pendingCount || mutating) return false
     setSaving(true)
     setError(null)
     setMessage(null)
+    let accessChanged = false
     try {
       for (const id of dirtyUserIds) {
         if (!canManageUsers) break
@@ -252,6 +244,7 @@ export default function AccessPanel({
           method: 'PUT',
           body: JSON.stringify({ ...user, ...draft }),
         })
+        accessChanged = true
       }
       for (const id of dirtyGroupIds) {
         if (!canManageGroups) break
@@ -262,15 +255,18 @@ export default function AccessPanel({
           method: 'PUT',
           body: JSON.stringify({ ...group, permissions }),
         })
+        accessChanged = true
       }
       setMessage('Access changes saved.')
       await load()
       return true
     } catch (cause) {
+      if (accessChanged) await load(true)
       setError(`${toErrorMessage(cause)} Unsaved changes remain on this page.`)
       return false
     } finally {
       setSaving(false)
+      if (accessChanged) onAccessChanged?.()
     }
   }
 
@@ -278,229 +274,185 @@ export default function AccessPanel({
     if (await saveAll()) leaveGuard.leave()
   }
 
+  const groupWizardOpen = showGroupWizard || groupTemplate !== null
+
+  function closeGroupWizard() {
+    setShowGroupWizard(false)
+    setGroupTemplate(null)
+    addGroupRef.current?.focus()
+  }
+
   return (
-    <section className="admin-surface" aria-labelledby="access-heading" aria-busy={loading}>
-      <header className="admin-surface-head">
-        <div>
-          <span className="kicker">{view === 'people' ? 'People directory' : 'Permission groups'}</span>
-          <h2 id="access-heading">{view === 'people' ? 'Manage people' : 'Build access by responsibility'}</h2>
-          <p>{view === 'people'
-            ? 'Register Windows accounts, activate or deactivate access, and assign shared permission groups.'
-            : 'Create shared groups and set their permissions one module at a time.'}</p>
-        </div>
-      </header>
+    <section className="admin-surface access-management" aria-label={view === 'people' ? 'People directory' : 'Permission group directory'} aria-busy={loading}>
+      {error && <p className="admin-notice error" role="alert"><AlertTriangle size={16} aria-hidden="true" /> {error}</p>}
+      {message && <p className="admin-notice success" role="status"><CheckCircle2 size={16} aria-hidden="true" /> {message}</p>}
 
-      {error && <p className="admin-notice error" role="alert"><AlertTriangle size={16} /> {error}</p>}
-      {message && <p className="admin-notice success" role="status"><CheckCircle2 size={16} /> {message}</p>}
-
-      {loading ? (
-        <div className="admin-loading" role="status">Loading access controls…</div>
+      {loading && !overview ? (
+        <div className="admin-loading" role="status">Loading {view === 'people' ? 'people' : 'permission groups'}…</div>
       ) : !overview ? (
-        <div className="admin-empty">Access controls could not be loaded. Use the error above to resolve the connection and try again.</div>
-      ) : (
+        <div className="admin-empty access-load-error">
+          <p>Access settings could not be loaded.</p>
+          <button className="ghost-button" type="button" onClick={() => void load(true)}>Try again</button>
+        </div>
+      ) : view === 'people' ? (
         <>
-          <div className="access-overview-stats" aria-label="Access overview">
-            <span><strong>{pendingSetupCount}</strong><small>Awaiting setup</small></span>
-            <span><strong>{overview.groups.length}</strong><small>Permission groups</small></span>
-            <span><strong>{overview.permissions.length}</strong><small>Available permissions</small></span>
-            <p><ShieldCheck size={15} aria-hidden="true" /><span><strong>Access is additive</strong><small>A person receives the combined permissions from every assigned group.</small></span></p>
-          </div>
-          <div className={`admin-access-grid ${view}-only`}>
-          {view === 'people' && (
-          <details className="admin-user-directory" open>
-            <summary>
-              <span className="admin-directory-icon"><UserRound size={18} aria-hidden="true" /></span>
-              <div>
-                <h3 id="registered-users-heading">People</h3>
-                <p>New visitors appear automatically; assign a group to finish their setup.</p>
-              </div>
-              <span className="admin-directory-count">{overview.users.length} {overview.users.length === 1 ? 'user' : 'users'}</span>
-              <ChevronDown size={18} aria-hidden="true" />
-            </summary>
-            <div className="admin-user-directory-body" aria-labelledby="registered-users-heading">
-              <label className="admin-search admin-user-search">
-                <Search size={16} aria-hidden="true" />
-                <span className="sr-only">Search registered users</span>
-                <input
-                  type="search"
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search by name or Windows account"
-                />
-              </label>
-              <p className="admin-directory-results">{filteredUsers.length} of {overview.users.length} people shown · {pendingSetupCount} awaiting setup</p>
-              {pendingSetupCount > 0 && (
-                <div className="admin-pending-setup-note" role="status">
-                  <UserRound size={17} aria-hidden="true" />
-                  <span><strong>{pendingSetupCount} {pendingSetupCount === 1 ? 'person is' : 'people are'} awaiting setup</strong><small>They signed in with their Windows account and currently have no application access. Open a person and assign the appropriate group.</small></span>
-                </div>
-              )}
-            {canManageUsers ? (
-              <details className="admin-manual-user">
-                <summary>Add an account manually</summary>
-                <form className="admin-create-form" onSubmit={createUser}>
-                  <label>
-                    <span>Windows account</span>
-                    <input required value={newUser.accountName} onChange={(event) => setNewUser({ ...newUser, accountName: event.target.value })} placeholder="SON4L\\firstname.lastname" aria-describedby="windows-account-help" />
-                    <small id="windows-account-help">Fallback for pre-registering someone before their first Arda visit.</small>
-                  </label>
-                  <label><span>Display name</span><input value={newUser.displayName} maxLength={160} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} placeholder="Optional" /></label>
-                  <button className="solid-button" type="submit"><Plus size={15} /> Add account</button>
-                </form>
-              </details>
-            ) : (
-              <p className="admin-readonly-note">User management requires the Manage Registered Users permission.</p>
+          <div className="access-list-toolbar">
+            <label className="admin-search access-list-search">
+              <Search size={16} aria-hidden="true" />
+              <span className="sr-only">Search people</span>
+              <input
+                type="search"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder="Search by name or Windows account"
+              />
+            </label>
+            <div className="access-status-filter" role="group" aria-label="Filter people by setup status">
+              <button type="button" aria-pressed={peopleStatus === 'all'} onClick={() => setPeopleStatus('all')}>All people</button>
+              <button type="button" aria-pressed={peopleStatus === 'awaiting-setup'} onClick={() => setPeopleStatus('awaiting-setup')}>
+                Awaiting setup <span>{pendingSetupCount}</span>
+              </button>
+            </div>
+            {canManageUsers && (
+              <button
+                ref={addAccountRef}
+                className="ghost-button access-toolbar-action"
+                type="button"
+                disabled={mutating}
+                aria-expanded={showNewUser}
+                aria-controls="access-add-account"
+                onClick={() => setShowNewUser(!showNewUser)}
+              >
+                <Plus size={16} aria-hidden="true" /> Add account
+              </button>
             )}
-            <div className="admin-user-list">
-              {filteredUsers.map((user) => {
-                const draft = userDrafts[user.id] ?? {
-                  displayName: user.displayName,
-                  groupIds: user.groupIds,
-                  isActive: user.isActive,
-                }
-                const displayName = draft.displayName.trim() || user.displayName
-                const isCurrent = accountKey(currentAccountName) === accountKey(user.accountName)
-                return (
-                  <details className="admin-user-card" key={user.id}>
-                    <summary>
-                      <span className="admin-user-avatar" aria-hidden="true">{initials(displayName)}</span>
-                      <div className="admin-user-identity">
-                        <strong>{displayName} {isCurrent && <small>You</small>} {user.isPendingSetup && <small className="pending">Awaiting setup</small>}</strong>
-                        <span>{user.accountName}</span>
-                        <time dateTime={user.lastSeenAt}>{user.isPendingSetup ? `First signed in ${formatLastSeen(user.lastSeenAt)} · No access assigned` : `${draft.groupIds.length} ${draft.groupIds.length === 1 ? 'group' : 'groups'} · ${draft.isActive ? formatLastSeen(user.lastSeenAt) : 'Inactive account'}`}</time>
-                      </div>
-                      <ChevronDown size={17} aria-hidden="true" />
-                    </summary>
-                    <div className="admin-user-card-body">
-                      <label className="admin-display-name-field">
-                        <span>Application display name</span>
-                        <input
-                          type="text"
-                          value={draft.displayName}
-                          maxLength={160}
-                          disabled={saving || !canManageUsers}
-                          onChange={(event) => updateUser(user.id, (current) => ({
-                            ...current,
-                            displayName: event.target.value,
-                          }))}
-                        />
-                        <small>This is how the user&apos;s name appears throughout Project Tracker.</small>
-                      </label>
-                      <fieldset>
-                        <legend>Shared groups</legend>
-                        {overview.groups.map((group) => (
-                          <label className="admin-check-row compact" key={group.id}>
-                            <input
-                              type="checkbox"
-                              checked={draft.groupIds.includes(group.id)}
-                              disabled={saving || !canManageUsers}
-                              onChange={(event) => updateUser(user.id, (current) => ({
-                                ...current,
-                                groupIds: (event.target.checked
-                                  ? [...current.groupIds, group.id]
-                                  : current.groupIds.filter((id) => id !== group.id))
-                                  .filter((id, index, values) => values.indexOf(id) === index)
-                                  .sort((a, b) => a - b),
-                              }))}
-                            />
-                            <span><strong>{group.name}</strong><small>{group.description}</small></span>
-                          </label>
-                        ))}
-                      </fieldset>
-                      <label className="admin-active-toggle">
-                        <input
-                          type="checkbox"
-                          checked={draft.isActive}
-                          disabled={saving || !canManageUsers}
-                          onChange={(event) => updateUser(user.id, (current) => ({
-                            ...current,
-                            isActive: event.target.checked,
-                          }))}
-                        />
-                        <span>Account active</span>
-                      </label>
-                    </div>
-                  </details>
-                )
-              })}
-              {!filteredUsers.length && <p className="admin-empty">No registered users match that search.</p>}
+          </div>
+
+          {canManageUsers ? (
+            <div id="access-add-account" hidden={!showNewUser}>
+              <form className="admin-create-form access-create-account" onSubmit={createUser}>
+                <label>
+                  <span>Windows account</span>
+                  <input required value={newUser.accountName} disabled={mutating} onChange={(event) => setNewUser({ ...newUser, accountName: event.target.value })} placeholder="SON4L\firstname.lastname" aria-describedby="windows-account-help" />
+                  <small id="windows-account-help">Use this form to register someone before their first sign-in.</small>
+                </label>
+                <label><span>Display name</span><input value={newUser.displayName} disabled={mutating} maxLength={160} onChange={(event) => setNewUser({ ...newUser, displayName: event.target.value })} placeholder="Optional" /></label>
+                <button className="solid-button" type="submit" disabled={mutating}>{creatingUser ? 'Adding account…' : 'Register account'}</button>
+              </form>
             </div>
-            </div>
-          </details>
+          ) : (
+            <p className="admin-readonly-note">User management requires the Manage Registered Users permission.</p>
           )}
 
-          {view === 'groups' && (
-          <section aria-labelledby="permission-groups-heading">
-            <div className="admin-section-title">
-              <div><h3 id="permission-groups-heading">Permission groups</h3><p>Open one group in a focused editor—no full-page permission list.</p></div>
-              <ShieldCheck size={19} aria-hidden="true" />
-            </div>
-            {canManageGroups ? (
-              showGroupWizard || groupTemplate ? (
+          <div className="access-list-meta">
+            <p role="status">{filteredUsers.length} of {overview.users.length} people shown</p>
+            {peopleStatus === 'awaiting-setup' && pendingSetupCount > 0 && (
+              <p>Open a person’s entry and assign a permission group to finish setup.</p>
+            )}
+          </div>
+          {filteredUsers.length > 0 ? (
+            <ul className="access-directory" role="list" aria-label="People">
+              {filteredUsers.map((user) => (
+                <AccessPersonRow
+                  key={user.id}
+                  user={user}
+                  groups={overview.groups}
+                  currentAccountName={currentAccountName}
+                  draft={userDrafts[user.id] ?? user}
+                  disabled={mutating || !canManageUsers}
+                  onChange={(update) => updateUser(user.id, update)}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p className="admin-empty">
+              {search.trim() ? 'No people match this search.' : peopleStatus === 'awaiting-setup' ? 'No one is awaiting setup.' : 'No people have registered yet.'}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <div className="access-list-toolbar">
+            <label className="admin-search access-list-search">
+              <Search size={16} aria-hidden="true" />
+              <span className="sr-only">Search permission groups</span>
+              <input type="search" value={groupSearch} onChange={(event) => setGroupSearch(event.target.value)} placeholder="Search permission groups" />
+            </label>
+            {canManageGroups && (
+              <button
+                ref={addGroupRef}
+                className="solid-button access-toolbar-action"
+                type="button"
+                disabled={mutating}
+                aria-expanded={groupWizardOpen}
+                aria-controls="access-add-group"
+                onClick={() => groupWizardOpen ? closeGroupWizard() : setShowGroupWizard(true)}
+              >
+                <Plus size={16} aria-hidden="true" /> Add group
+              </button>
+            )}
+          </div>
+          {canManageGroups ? (
+            <div id="access-add-group" hidden={!groupWizardOpen} inert={verificationBlocked}>
+              {groupWizardOpen && (
                 <GroupCreationWizard
                   permissions={overview.permissions}
                   existingGroupNames={overview.groups.map((group) => group.name)}
                   template={groupTemplate}
                   creating={creatingGroup}
                   onCreate={createGroup}
-                  onCancel={() => {
-                    setShowGroupWizard(false)
-                    setGroupTemplate(null)
-                  }}
+                  onCancel={closeGroupWizard}
                 />
-              ) : (
-                <button className="solid-button admin-start-group-button" type="button" onClick={() => { setGroupTemplate(null); setShowGroupWizard(true) }}>
-                  <Plus size={15} aria-hidden="true" /> Add permission group
-                </button>
-              )
-            ) : (
-              <p className="admin-readonly-note">Permission editing requires the Manage Groups permission.</p>
-            )}
-            <label className="admin-search access-group-search">
-              <Search size={16} aria-hidden="true" />
-              <span className="sr-only">Search permission groups</span>
-              <input type="search" value={groupSearch} onChange={(event) => setGroupSearch(event.target.value)} placeholder="Search permission groups" />
-            </label>
-            <div className="admin-group-list">
-              {filteredGroups.map((group) => (
-                <GroupEditor
-                  key={group.id}
-                  group={group}
-                  permissions={overview.permissions}
-                  draft={groupDrafts[group.id] ?? group.permissions}
-                  disabled={saving || !canManageGroups}
-                  deleting={deletingGroupId === group.id}
-                  saving={saving}
-                  pendingCount={pendingCount}
-                  hasPendingUserAssignments={Object.values(userDrafts).some((draft) => draft.groupIds.includes(group.id))}
-                  onChange={(permissions) => setGroupDrafts((current) => ({
-                    ...current,
-                    [group.id]: permissions,
-                  }))}
-                  onDuplicate={() => {
-                    setShowGroupWizard(false)
-                    setGroupTemplate({
-                      sourceName: group.name,
-                      description: group.description ?? '',
-                      permissions: group.permissions,
-                    })
-                  }}
-                  onDelete={() => deleteGroup(group)}
-                  onSave={async () => { await saveAll() }}
-                />
-              ))}
-              {!filteredGroups.length && <p className="admin-empty">No permission groups match that search.</p>}
+              )}
             </div>
-          </section>
+          ) : (
+            <p className="admin-readonly-note">Permission editing requires the Manage Groups permission.</p>
           )}
+          <div className="access-list-meta">
+            <p role="status">{filteredGroups.length} of {overview.groups.length} groups shown</p>
+            <p>People receive the combined permissions of their groups.</p>
           </div>
+          {filteredGroups.length > 0 ? (
+            <ul className="access-directory" role="list" aria-label="Permission groups">
+              {filteredGroups.map((group) => (
+                <li key={group.id}>
+                  <GroupEditor
+                    group={group}
+                    permissions={overview.permissions}
+                    draft={groupDrafts[group.id] ?? group.permissions}
+                    disabled={mutating || !canManageGroups}
+                    deleting={deletingGroupId === group.id}
+                    saving={mutating}
+                    pendingCount={pendingCount}
+                    hasPendingUserAssignments={Object.values(userDrafts).some((draft) => draft.groupIds.includes(group.id))}
+                    onChange={(permissions) => setGroupDrafts((current) => ({
+                      ...current,
+                      [group.id]: permissions,
+                    }))}
+                    onDuplicate={() => {
+                      setShowGroupWizard(false)
+                      setGroupTemplate({
+                        sourceName: group.name,
+                        description: group.description ?? '',
+                        permissions: group.permissions,
+                      })
+                    }}
+                    onDelete={() => deleteGroup(group)}
+                    onSave={async () => { await saveAll() }}
+                  />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="admin-empty">{groupSearch.trim() ? 'No permission groups match this search.' : 'No permission groups have been created.'}</p>
+          )}
         </>
       )}
 
       {pendingCount > 0 && (
         <div className="admin-save-bar" role="status">
           <p aria-live="polite">{pendingCount} pending change{pendingCount === 1 ? '' : 's'}</p>
-          <button className="solid-button" type="button" disabled={saving} onClick={() => void saveAll()}>
+          <button className="solid-button" type="button" disabled={mutating} onClick={() => void saveAll()}>
             <Save size={15} /> {saving ? 'Saving…' : 'Save access changes'}
           </button>
         </div>
@@ -518,7 +470,7 @@ export default function AccessPanel({
         <footer>
           <button className="ghost-button" type="button" disabled={saving} onClick={leaveGuard.stay}>Keep editing</button>
           <button className="ghost-button danger" type="button" disabled={saving} onClick={leaveGuard.leave}>Leave without saving</button>
-          <button className="solid-button" type="button" disabled={saving} data-primary-action onClick={() => void saveAndLeave()}>
+          <button className="solid-button" type="button" disabled={mutating} data-primary-action onClick={() => void saveAndLeave()}>
             <Save size={15} aria-hidden="true" /> {saving ? 'Saving…' : 'Save and leave'}
           </button>
         </footer>

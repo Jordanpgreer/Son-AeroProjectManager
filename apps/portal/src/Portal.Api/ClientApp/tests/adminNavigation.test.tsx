@@ -2,6 +2,9 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import AdminNavigation from '../src/admin/AdminNavigation'
+import { buildAdminNavigation } from '../src/admin/adminNavigationModel'
+import { parseAdminRoute } from '../src/admin/adminRoute'
+import { isAdminHash } from '../src/admin/api'
 
 vi.hoisted(() => {
   vi.stubGlobal('window', {
@@ -10,109 +13,106 @@ vi.hoisted(() => {
 })
 afterAll(() => vi.unstubAllGlobals())
 
-type NavigationProps = React.ComponentProps<typeof AdminNavigation>
+type Permissions = Parameters<typeof buildAdminNavigation>[0]
 
-function renderNavigation(overrides: Partial<NavigationProps> = {}) {
-  return renderToStaticMarkup(<AdminNavigation
-    selected="access"
-    section="groups"
-    canSeeAdminOnly
-    canSeeBenny
-    canManageGroups
-    canManageUsers
-    canPreviewAccess
-    canOpenTrackerSection={() => true}
-    canViewEngineeringSettings
-    canViewQualitySettings
-    canManageQualityTeams
-    canImportQualityShipments={false}
-    {...overrides}
-  />)
+function navigationFor(overrides: Partial<Permissions> = {}) {
+  return buildAdminNavigation({
+    isArdaAdmin: true,
+    canSeeBenny: true,
+    canManageGroups: true,
+    canManageUsers: true,
+    canPreviewAccess: true,
+    canOpenTrackerSection: () => true,
+    canViewEngineeringSettings: true,
+    canManageEstimating: true,
+    canViewQualitySettings: true,
+    canManageQualityTeams: true,
+    canImportQualityShipments: false,
+    ...overrides,
+  })
 }
 
-function pageLink(markup: string, label: string) {
-  const link = markup.match(/<a\b[^>]*>[\s\S]*?<\/a>/g)
-    ?.find((candidate) => candidate.includes(`<span>${label}</span>`))
-  expect(link, `Expected an admin page link for ${label}`).toBeDefined()
-  return link!
+function hrefs({ groups }: ReturnType<typeof navigationFor>) {
+  return groups.flatMap(({ blocks }) => blocks.flatMap(({ links }) => links.map(({ href }) => href)))
 }
 
-describe('AdminNavigation', () => {
-  it('makes Quality shipping import usable independently of settings permissions', () => {
-    const markup = renderNavigation({ selected: 'quality-assurance', section: 'shipping-import', canViewQualitySettings: false, canImportQualityShipments: true })
-    expect(pageLink(markup, 'Shipping Excel Import')).toContain('href="#/admin/quality-assurance/shipping-import"')
-    expect(pageLink(markup, 'Shipping Excel Import')).toContain('aria-current="page"')
-    expect(pageLink(markup, 'Workflow')).toContain('aria-disabled="true"')
-    expect(pageLink(markup, 'Teams')).toContain('aria-disabled="true"')
+describe('Admin navigation', () => {
+  it('links to the Quality import independently of access to other Quality settings', () => {
+    const navigation = navigationFor({ canViewQualitySettings: false, canImportQualityShipments: true })
+
+    expect(hrefs(navigation)).toContain('#/admin/quality-assurance/shipping-import')
+    expect(hrefs(navigation)).not.toContain('#/admin/quality-assurance/assignment-rules')
+    expect(hrefs(navigation)).not.toContain('#/admin/quality-assurance/teams')
+    expect(navigation.applicationLinks).toContainEqual({
+      label: 'Quality Assurance', href: '#/admin/quality-assurance/shipping-import',
+    })
   })
 
-  it('does not grant upload navigation with only Quality settings permission', () => {
-    const link = pageLink(renderNavigation(), 'Shipping Excel Import')
-    expect(link).toContain('aria-disabled="true"')
-    expect(link).not.toContain('href=')
+  it('requires the shipping import grant even for users with Quality settings access', () => {
+    expect(hrefs(navigationFor())).not.toContain('#/admin/quality-assurance/shipping-import')
   })
-  it('marks only the selected nested page current and preserves direct page URLs', () => {
-    const markup = renderNavigation({ selected: 'project-tracker', section: 'work-centers' })
 
-    expect(pageLink(markup, 'Work Centers')).toContain('href="#/admin/project-tracker/work-centers"')
-    expect(pageLink(markup, 'Work Centers')).toContain('aria-current="page"')
-    expect(pageLink(markup, 'Work Calendar')).not.toContain('aria-current')
-    expect(pageLink(markup, 'People')).toContain('href="#/admin/access/people"')
+  it('opens the current group and marks just the selected page current', () => {
+    const markup = renderToStaticMarkup(<AdminNavigation
+      currentHref="#/admin/project-tracker/work-centers"
+      groups={navigationFor().groups}
+    />)
+
+    expect(markup).toMatch(/href="#\/admin\/project-tracker\/work-centers" aria-current="page"/)
+    expect(markup).toContain('aria-expanded="true" aria-controls="admin-nav-group-applications"')
+    expect(markup).toContain('href="#/admin/access/people"')
+    expect(markup).toContain('href="#/admin"')
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1)
-    expect(markup).toContain('<nav aria-label="Admin pages">')
   })
 
-  it('removes navigation destinations for pages without their granular permissions', () => {
-    const markup = renderNavigation({
-      selected: 'project-tracker',
-      section: 'work-centers',
+  it('omits destinations and groups with no allowed pages, including links from the overview', () => {
+    const navigation = navigationFor({
+      isArdaAdmin: false,
       canManageGroups: false,
       canManageUsers: false,
       canPreviewAccess: false,
       canOpenTrackerSection: (section) => section === 'work-centers',
       canViewEngineeringSettings: false,
+      canManageEstimating: false,
       canViewQualitySettings: false,
+      canSeeBenny: false,
     })
 
-    for (const label of ['Permission groups', 'People', 'Access preview', 'Onboarding', 'Work Calendar', 'Holidays', 'Imports']) {
-      const link = pageLink(markup, label)
-      expect(link).toContain('aria-disabled="true"')
-      expect(link).not.toContain('href=')
-    }
-    expect(markup).not.toContain('<span>File Storage</span>')
-    expect(markup).not.toContain('<span>Workflow</span>')
-    expect(pageLink(markup, 'Work Centers')).toContain('href="#/admin/project-tracker/work-centers"')
-    expect(pageLink(markup, 'Work Centers')).not.toContain('aria-disabled')
+    expect(hrefs(navigation)).toEqual(['#/admin/project-tracker/work-centers'])
+    expect(navigation.groups.map(({ key }) => key)).toEqual(['applications'])
+    expect(navigation.applicationLinks).toEqual([{ label: 'Project Tracker', href: '#/admin/project-tracker/work-centers' }])
   })
 
-  it('hides admin-only pages and Benny when their visibility grants are absent', () => {
-    const markup = renderNavigation({ canSeeAdminOnly: false, canSeeBenny: false })
-
-    expect(markup).not.toContain('href="#/admin/raid-log/board"')
-    expect(markup).not.toContain('href="#/admin/errors/overview"')
-    expect(markup).not.toContain('href="#/admin/api-customizer/overview"')
-    expect(markup).not.toContain('href="#/admin/benny/settings"')
-    expect(pageLink(markup, 'People')).toContain('href="#/admin/access/people"')
+  it('requires the separate Benny visibility grant even for Arda administrators', () => {
+    expect(hrefs(navigationFor({ canSeeBenny: false }))).toContain('#/admin/errors/overview')
+    expect(hrefs(navigationFor({ canSeeBenny: false }))).not.toContain('#/admin/benny/settings')
+    expect(hrefs(navigationFor())).toContain('#/admin/benny/settings')
   })
 
-  it('requires the separate Benny visibility grant even for an Arda administrator', () => {
-    const markup = renderNavigation({ canSeeAdminOnly: true, canSeeBenny: false })
+  it('gives the narrow-screen navigation toggle a named controlled region', () => {
+    const markup = renderToStaticMarkup(<AdminNavigation currentHref="#/admin" groups={navigationFor().groups} />)
 
-    expect(pageLink(markup, 'RAID Log')).toContain('href="#/admin/raid-log/board"')
-    expect(pageLink(markup, 'Error Tracker')).toContain('href="#/admin/errors/overview"')
-    expect(pageLink(markup, 'API Customizer')).toContain('href="#/admin/api-customizer/overview"')
-    expect(markup).not.toContain('href="#/admin/benny/settings"')
-    expect(pageLink(renderNavigation(), 'Benny')).toContain('href="#/admin/benny/settings"')
+    expect(markup).toMatch(/<button\b[^>]*aria-expanded="false"[^>]*aria-controls="admin-sidebar-body"[^>]*aria-label="Open admin navigation"/)
+    expect(markup).toContain('id="admin-sidebar-body" aria-label="Admin pages"')
+    expect(markup).toContain('href="#/admin" aria-current="page"')
+  })
+})
+
+describe('Admin routes', () => {
+  it('opens the overview from the Admin entry and preserves explicit group links', () => {
+    expect(parseAdminRoute('#/admin')).toMatchObject({ module: 'overview', href: '#/admin' })
+    expect(parseAdminRoute('#/admin/access')).toMatchObject({ section: 'groups', href: '#/admin/access' })
+    expect(isAdminHash('#/admin?source=portal')).toBe(true)
+    expect(isAdminHash('#/administrator')).toBe(false)
   })
 
-  it('starts the mobile navigation disclosure collapsed with a named controlled region', () => {
-    const markup = renderNavigation()
-    const toggle = markup.match(/<button\b[^>]*aria-label="Open admin navigation"[^>]*>/)?.[0]
-
-    expect(toggle).toBeDefined()
-    expect(toggle).toContain('aria-expanded="false"')
-    expect(toggle).toContain('aria-controls="admin-sidebar-body"')
-    expect(markup).toContain('id="admin-sidebar-body"')
-    expect(markup).not.toContain('class="admin-sidebar is-expanded"')
+  it('keeps existing shortcuts and preserves a People filter or RAID query when canonicalizing', () => {
+    expect(parseAdminRoute('#/admin/people?status=awaiting-setup')).toMatchObject({
+      section: 'people', href: '#/admin/access/people', query: '?status=awaiting-setup',
+    })
+    expect(parseAdminRoute('#/admin/hub')).toMatchObject({ section: 'preview', href: '#/admin/access/preview' })
+    expect(parseAdminRoute('#/admin/raid-log/board?item=4')).toMatchObject({
+      href: '#/admin/raid-log/board', query: '?item=4',
+    })
   })
 })

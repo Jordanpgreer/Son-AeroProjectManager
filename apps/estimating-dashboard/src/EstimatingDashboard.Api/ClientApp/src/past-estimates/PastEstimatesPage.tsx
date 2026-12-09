@@ -30,9 +30,12 @@ export default function PastEstimatesPage({ canUpload, accountKey }: { canUpload
     window.history.replaceState(null, '', next)
     setHash(next)
   }
-  return <><ArchiveProgressIndicator endpoint="/api/past-estimates/progress" accountKey={accountKey} onCaptureChange={captured} />{quote
-    ? <PastEstimateDetail key={quote} params={params} quote={quote} canUpload={canUpload} />
-    : <><ArchiveResults params={params} change={changeFilters} captureRevision={captureRevision} />{canUpload && <RevisionImport onImported={captured} />}</>}</>
+  if (quote) return <PastEstimateDetail key={quote} params={params} quote={quote} canUpload={canUpload} />
+  return <>
+    <ArchiveProgressIndicator endpoint="/api/past-estimates/progress" accountKey={accountKey} onCaptureChange={captured} hideUnavailable />
+    <ArchiveResults params={params} change={changeFilters} captureRevision={captureRevision} />
+    {canUpload && <RevisionImport onImported={captured} />}
+  </>
 }
 
 function ArchiveResults({ params, change, captureRevision }: { params: URLSearchParams; change: (values: Record<string, string | null>) => void; captureRevision: number }) {

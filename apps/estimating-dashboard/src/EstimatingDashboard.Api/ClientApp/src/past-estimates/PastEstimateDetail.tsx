@@ -47,16 +47,12 @@ export default function PastEstimateDetail({ params, quote, canUpload }: { param
         <div className="pe-record-identity">
           <h2 ref={heading} tabIndex={-1}>Quote #{doc.quoteNumber}</h2>
           {doc.outcome && <Status value={doc.outcome} />}
-          <select className="pe-revision-select" aria-label="Quote revision" value={detail.versionId} onChange={event => {
+          {detail.versions.length > 1 ? <select className="pe-revision-select" aria-label="Quote revision" value={detail.versionId} onChange={event => {
             const selected = detail.versions.find(candidate => String(candidate.id) === event.target.value)
             if (selected) window.location.hash = archiveLink(params, { version: selected.isCurrent ? null : String(selected.id) })
           }}>
-            {detail.versions.map(item => <option value={item.id} key={item.id}>{revisionOptionLabel(item)}</option>)}
-          </select>
-          {(doc.createdUtc || doc.modifiedUtc) && <p className="pe-source-dates">
-            {doc.createdUtc && <span>Created {recordDate(doc.createdUtc)}</span>}
-            {doc.modifiedUtc && <span>Modified {recordDate(doc.modifiedUtc)}</span>}
-          </p>}
+            {detail.versions.map((item, index) => <option value={item.id} key={item.id}>{revisionOptionLabel(item, detail.versions.length - index)}</option>)}
+          </select> : revision && <span>{revision}</span>}
         </div>
         <div className="pe-revision-bar">
           <button className="pe-view-revision" aria-expanded={showPreview} aria-controls={showPreview ? 'past-estimate-preview' : undefined}

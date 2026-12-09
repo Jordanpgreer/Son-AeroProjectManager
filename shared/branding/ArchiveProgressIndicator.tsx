@@ -14,8 +14,9 @@ const moduleStates: Record<string, string> = {
 }
 function time(value: string | null) { return value ? new Date(value).toLocaleString() : 'Not yet' }
 
-export default function ArchiveProgressIndicator({ endpoint, modulesEndpoint, accountKey, onCaptureChange }: {
+export default function ArchiveProgressIndicator({ endpoint, modulesEndpoint, accountKey, onCaptureChange, hideUnavailable = false }: {
   endpoint: string; modulesEndpoint?: string; accountKey: string; onCaptureChange?: () => void
+  hideUnavailable?: boolean
 }) {
   const archive = useArchiveProgress(endpoint, accountKey, parseArchiveProgress)
   const modules = useArchiveProgress(modulesEndpoint ?? null, accountKey, parseModuleProgress)
@@ -27,6 +28,7 @@ export default function ArchiveProgressIndicator({ endpoint, modulesEndpoint, ac
     previousCapture.current = { accountKey, key: capture }
     if (previous?.accountKey === accountKey && previous.key !== capture) onCaptureChange?.()
   }, [capture, accountKey, onCaptureChange])
+  if (hideUnavailable && archive.temporarilyUnavailable) return null
   const data = archive.data
   const run = data?.run
   const status = data ? archiveProgressLabel(data) : null

@@ -393,8 +393,8 @@ export function GroupEditor({
     <article className="admin-group-card access-group-card">
       <button className="access-group-open" type="button" aria-haspopup="dialog" onClick={() => setEditing(true)}>
         <span className="admin-group-icon"><ShieldCheck size={17} aria-hidden="true" /></span>
-        <span><strong>{group.name}</strong><small>{group.description || 'No description provided'}</small></span>
-        <span className="admin-group-counts">{group.userCount} {group.userCount === 1 ? 'user' : 'users'} · {draft.length} permissions</span>
+        <span><strong>{group.name}</strong>{group.description && <small>{group.description}</small>}</span>
+        <span className="admin-group-counts">{group.userCount} {group.userCount === 1 ? 'member' : 'members'} · {draft.length} {draft.length === 1 ? 'permission' : 'permissions'}</span>
         <span className="access-group-action"><PencilLine size={14} aria-hidden="true" /> Edit</span>
       </button>
 

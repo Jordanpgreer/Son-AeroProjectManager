@@ -13,7 +13,7 @@ export interface ModuleProgress {
   completedAt: string | null; lastSuccessfulAt: string | null; message: string
 }
 export interface ModuleProgressSnapshot { observedAt: string; modules: ModuleProgress[] }
-export interface ProgressSnapshot<T> { data: T | null; error: string | null }
+export interface ProgressSnapshot<T> { data: T | null; error: string | null; temporarilyUnavailable?: boolean }
 
 const states = new Set(['pulling', 'queued', 'loading', 'completed', 'partial', 'failed', 'interrupted', 'superseded'])
 const activeStates = new Set(['pulling', 'queued', 'loading', 'running'])
@@ -85,7 +85,7 @@ export function pollProgress<T>(url: string, parse: (value: unknown) => T, publi
     timeout = setTimeout(() => {
       timedOut = true
       controller?.abort()
-      if (!stopped) publish({ data: null, error: 'Live progress timed out. Retrying automatically.' })
+      if (!stopped) publish({ data: null, temporarilyUnavailable: true, error: 'Live progress timed out. Retrying automatically.' })
     }, options.timeoutMs ?? 15_000)
     try {
       const response = await get(url, { credentials: 'include', cache: 'no-store', signal: controller.signal })
@@ -98,7 +98,7 @@ export function pollProgress<T>(url: string, parse: (value: unknown) => T, publi
       const data = parse(await response.json())
       if (!stopped && !timedOut) publish({ data, error: null })
     } catch {
-      if (!stopped && !timedOut) publish({ data: null, error: 'Live progress is unavailable. Completion cannot be confirmed. Retrying automatically.' })
+      if (!stopped && !timedOut) publish({ data: null, temporarilyUnavailable: true, error: 'Live progress is unavailable. Completion cannot be confirmed. Retrying automatically.' })
     } finally {
       clearTimeout(timeout)
       if (!stopped) timer = setTimeout(() => void read(), options.intervalMs ?? 5_000)

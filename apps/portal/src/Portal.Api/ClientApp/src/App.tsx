@@ -24,6 +24,7 @@ import './index.css'
 import './portal-typography.css'
 import './portal-dark.css'
 import './hub-catalog.css'
+import './portal-navigation.css'
 import { persistTheme, readThemePreference } from './theme'
 import type { AppTheme } from './theme'
 import AccountSetupWelcome from './AccountSetupWelcome'
@@ -337,8 +338,8 @@ export default function App() {
   function returnToAdmin() {
     setAccessPreview(null)
     setPreviewLaunchError(null)
-    window.history.replaceState(null, '', '#/admin/access')
-    setLocationHash('#/admin/access')
+    window.history.replaceState(null, '', '#/admin/access/preview')
+    setLocationHash('#/admin/access/preview')
   }
 
   return (
@@ -423,26 +424,30 @@ export default function App() {
           displayName={accountDisplayName}
           onRetry={() => void load()}
         />
-      ) : adminRoute ? (
-        <AdminConsole
-          currentAccountName={me?.accountName ?? null}
-          currentPortalRole={me?.role ?? null}
-          onPreviewAccess={startAccessPreview}
-          onPreviewWalkthrough={startWalkthroughPreview}
-        />
       ) : (
-        <div className={`arda-workspace ${accessPreview ? 'is-access-preview' : ''} ${sidebar.collapsed ? 'is-sidebar-collapsed' : ''}`.trim()}>
+        <div className={`arda-workspace ${accessPreview ? 'is-access-preview' : ''} ${sidebar.collapsed ? 'is-sidebar-collapsed' : ''} ${sidebar.pinned ? 'is-sidebar-pinned' : ''}`.trim()}>
         {!accessPreview && (
           <aside className="arda-workspace-sidebar" {...sidebar.sidebarProps}>
             <ArdaGlobalNavigation
-              currentApplicationId="portal"
+              currentApplicationId={adminRoute ? 'admin-console' : 'portal'}
               hubUrl={window.location.origin}
               applications={catalogApps ?? []}
+              compactWorkspaceMenu
             />
             <ArdaSidebarPin pinned={sidebar.pinned} onToggle={sidebar.togglePinned} />
           </aside>
         )}
-        <main className="portal-main catalog-main">
+        {adminRoute ? (
+          <AdminConsole
+            key={me?.accountName}
+            locationHash={locationHash}
+            currentAccountName={me?.accountName ?? null}
+            currentPortalRole={me?.role ?? null}
+            onPreviewAccess={startAccessPreview}
+            onPreviewWalkthrough={startWalkthroughPreview}
+          />
+        ) : (
+        <main className="portal-main catalog-main" id="main-content">
         {accessPreview ? (
           <section className="catalog-intro" aria-labelledby="catalog-title">
             <div className="catalog-intro-copy">
@@ -518,6 +523,7 @@ export default function App() {
           </div>
         ))}
         </main>
+        )}
         </div>
       )}
 

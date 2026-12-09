@@ -24,10 +24,11 @@ function PartRows({ part, currency, position, showItemPrices }: {
       <th scope="row" className="pe-pricing-name">
         {label}{part.revision && <span title="Linked item revision at the time Arda captured this quote"> · {part.revision}</span>}
         {longDescription
-          ? <><details className="pe-part-description"><summary>
+          ? <details className="pe-part-description"><summary>
               <span>{description}</span><ChevronRight size={13} aria-hidden="true" />
-            </summary></details>{part.leadTime && <small>Lead time · {part.leadTime}</small>}</>
-          : (description || part.leadTime) && <p>{[description, part.leadTime].filter(Boolean).join(' · ')}</p>}
+            </summary></details>
+          : description && <p>{description}</p>}
+        <dl className="pe-quoted-lead-time"><dt>Quoted lead time</dt><dd>{part.leadTime?.trim() || 'Not recorded'}</dd></dl>
         {hasTiers && <button type="button" className="pe-pricing-toggle" aria-label={`Quantity pricing for ${label}`}
           aria-expanded={expanded} aria-controls={pricingId} onClick={() => setExpanded(!expanded)}>
           <ChevronRight size={13} aria-hidden="true" />Quantity pricing ({part.tiers.length})

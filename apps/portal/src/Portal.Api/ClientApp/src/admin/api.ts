@@ -8,7 +8,7 @@ export const projectTrackerUrl = new URL(
 ).toString().replace(/\/$/, '')
 
 export function isAdminHash(hash = window.location.hash) {
-  return hash.toLowerCase().startsWith('#/admin')
+  return /^#\/admin(?:[/?]|$)/i.test(hash)
 }
 
 function errorMessage(status: number, statusText: string, payload: unknown, source: string) {

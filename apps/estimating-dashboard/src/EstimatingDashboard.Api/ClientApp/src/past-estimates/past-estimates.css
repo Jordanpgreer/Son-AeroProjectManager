@@ -22,7 +22,6 @@
 .pe-record-identity, .pe-revision-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
 .pe-record-identity h2 { margin: 0; font-size: 23px; line-height: 1.25; letter-spacing: -.025em; }
 .pe-record-identity h2:focus:not(:focus-visible) { outline: none; }
-.pe-source-dates { display: flex; flex-basis: 100%; flex-wrap: wrap; gap: 6px 12px; margin: 0; font-size: 12px; color: var(--muted); }
 .pe-revision-select { max-width: 100%; min-width: 0; height: 36px; padding: 5px 8px; border: 1px solid var(--control-line); border-radius: var(--r-sm); background: var(--pe-paper); color: var(--ink); font: inherit; font-size: 14px; }
 .pe-revision-bar { margin-inline-start: auto; }
 .pe-view-revision, .pe-record .pe-download { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 6px 12px; border-radius: var(--r-sm); font: inherit; font-size: 14px; font-weight: 600; }

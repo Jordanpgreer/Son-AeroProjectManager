@@ -118,12 +118,11 @@ export function revisionPdfUrl(sourceId: string, versionId: number, download = f
   return '/api/past-estimates/' + encodeURIComponent(sourceId) + '/revision.pdf?' + query
 }
 
-export function revisionOptionLabel(version: ArchiveVersion) {
+export function revisionOptionLabel(version: ArchiveVersion, position: number) {
   if (version.revisionDate && version.sourceRevision) {
     return [version.isCurrent ? 'Latest' : null, version.sourceRevision, dateLabel(version.revisionDate)].filter(Boolean).join(' · ')
   }
-  return [version.isCurrent ? 'Latest capture' : 'Earlier capture', version.sourceRevision,
-    new Date(version.capturedUtc).toLocaleString()].filter(Boolean).join(' · ')
+  return [version.sourceRevision, version.isCurrent ? 'Current version' : `Saved version ${position}`].filter(Boolean).join(' · ')
 }
 
 export function money(value: number | null, currency: string | null) {

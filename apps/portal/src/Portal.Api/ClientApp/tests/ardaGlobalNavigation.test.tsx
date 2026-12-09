@@ -1,6 +1,6 @@
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import ArdaGlobalNavigation, { type ArdaNavigationApplication } from '../src/ArdaGlobalNavigation'
 
 const hubUrl = 'https://hub.son4l.local/'
@@ -13,7 +13,7 @@ const applications: ArdaNavigationApplication[] = [
 ]
 
 describe('ArdaGlobalNavigation', () => {
-  it('shows only active known modules as expandable headings with addressable pages', () => {
+  it('shows active known workspaces as expandable headings and links directly to Admin', () => {
     const markup = renderToStaticMarkup(<ArdaGlobalNavigation
       currentApplicationId="quality-assurance"
       hubUrl={hubUrl}
@@ -26,7 +26,9 @@ describe('ArdaGlobalNavigation', () => {
     expect(markup).toContain('title="Project Tracker"')
     expect(markup).toContain('aria-controls="arda-module-pages-project-tracker"')
     expect(markup).toContain('href="https://projects.hub.son4l.local/#/calendar"')
-    expect(markup).toContain('href="https://hub.son4l.local/#/admin/access"')
+    expect(markup).toContain('href="https://hub.son4l.local/#/admin" target="_top" aria-label="Admin"')
+    expect(markup).not.toContain('arda-module-pages-admin-console')
+    expect(markup).not.toContain('#/admin/access')
     expect(markup).toContain('aria-controls="arda-module-pages-quality-assurance"')
     expect(markup).toContain('aria-expanded="true"')
     expect(markup).toContain('Small Business Subcontracting')
@@ -71,6 +73,37 @@ describe('ArdaGlobalNavigation', () => {
 
     expect(markup).toContain('href="https://hub.son4l.local/" target="_top" aria-current="page"')
     expect(markup.match(/aria-current="page"/g)).toHaveLength(1)
+  })
+
+  it('keeps Home and workspace links available with Admin selected', () => {
+    const markup = renderToStaticMarkup(<ArdaGlobalNavigation
+      currentApplicationId="admin-console"
+      hubUrl={hubUrl}
+      applications={applications}
+      compactWorkspaceMenu
+    />)
+
+    expect(markup).toContain('href="https://hub.son4l.local/" target="_top" title="Home"')
+    expect(markup).toContain('href="https://hub.son4l.local/#/admin" target="_top" aria-current="page" aria-label="Admin"')
+    expect(markup).toContain('class="arda-global-navigation__workspace-toggle"')
+    expect(markup).toContain('class="arda-global-navigation__workspace-list"')
+    expect(markup).toContain('href="https://projects.hub.son4l.local/#/calendar"')
+  })
+
+  it('keeps Portal Home and Admin within the open document', () => {
+    vi.stubGlobal('window', { location: new URL(`${hubUrl}?launch=demo#/admin/access`) })
+    try {
+      const markup = renderToStaticMarkup(<ArdaGlobalNavigation
+        currentApplicationId="admin-console"
+        hubUrl={hubUrl}
+        applications={applications}
+      />)
+
+      expect(markup).toContain('href="https://hub.son4l.local/?launch=demo#/"')
+      expect(markup).toContain('href="https://hub.son4l.local/?launch=demo#/admin"')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('makes preview navigation inert without permission-filtered applications', () => {

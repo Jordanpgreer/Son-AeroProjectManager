@@ -4,7 +4,10 @@ import AccessPanel from './AccessPanel'
 import BennySettingsPanel from './BennySettingsPanel'
 import AccessPreviewPanel from './AccessPreviewPanel'
 import AdminNavigation from './AdminNavigation'
-import { ADMIN_MODULES, ARDA_ACCESS_SECTIONS, PROJECT_TRACKER_SECTIONS, ENGINEERING_SECTIONS, QUALITY_SECTIONS } from './adminNavigationModel'
+import AdminOverview from './AdminOverview'
+import { ADMIN_OVERVIEW_HREF, parseAdminRoute } from './adminRoute'
+import { canOpenAdminConsole } from '../navigation'
+import { buildAdminNavigation, ARDA_ACCESS_SECTIONS, PROJECT_TRACKER_SECTIONS, ENGINEERING_SECTIONS, QUALITY_SECTIONS } from './adminNavigationModel'
 import EngineeringStoragePanel from './EngineeringStoragePanel'
 import ErrorTrackerPanel from './ErrorTrackerPanel'
 import EstimatorSettingsPanel from './EstimatorSettingsPanel'
@@ -18,7 +21,7 @@ import QualityShippingImportPanel from './QualityShippingImportPanel'
 import { hasQualityImportPermissions } from './qualityShippingImport'
 import RaidLogPanel from './RaidLogPanel'
 import WalkthroughSettingsPanel from './WalkthroughSettingsPanel'
-import { toErrorMessage, trackerApi } from './api'
+import { TrackerApiError, trackerApi } from './api'
 import { ImportsPanel } from './ProjectTrackerDataPanels'
 import {
   HolidaysPanel,
@@ -26,7 +29,6 @@ import {
   WorkCentersPanel,
 } from './ProjectTrackerSettingsPanels'
 import type {
-  AdminModuleKey,
   ArdaAccessSection,
   ProjectTrackerAdminSection,
   ProjectTrackerUser,
@@ -38,11 +40,6 @@ import './access-management.css'
 import './admin-workspace.css'
 import './quality-teams.css'
 
-interface AdminRoute {
-  module: AdminModuleKey
-  section: string
-}
-
 const PERMISSIONS = {
   manageUsers: 'access.manageUsers',
   manageGroups: 'access.manageGroups',
@@ -52,55 +49,6 @@ const PERMISSIONS = {
   holidays: 'settings.holidays.manage',
   imports: 'import.manage',
 } as const
-
-function parseRoute(hash = window.location.hash): AdminRoute {
-  const path = hash.replace(/^#\/?/, '').split('?')[0]
-  const [, rawModule, rawSection] = path.split('/')
-  const requestedModule = rawModule === 'hub' ? 'access' : rawModule
-  const module = ADMIN_MODULES.some((candidate) => candidate.key === requestedModule)
-    ? requestedModule as AdminModuleKey
-    : 'access'
-  const validAccessSection = ARDA_ACCESS_SECTIONS.some(
-    (candidate) => candidate.key === rawSection,
-  )
-  const validTrackerSection = PROJECT_TRACKER_SECTIONS.some(
-    (candidate) => candidate.key === rawSection,
-  )
-  const validEngineeringSection = ENGINEERING_SECTIONS.some(
-    (candidate) => candidate.key === rawSection,
-  )
-  const validQualitySection = QUALITY_SECTIONS.some(
-    (candidate) => candidate.key === rawSection,
-  )
-  return {
-    module,
-    section: module === 'access'
-      ? rawModule === 'hub'
-        ? 'preview'
-        : validAccessSection
-          ? rawSection
-          : 'groups'
-      : module === 'project-tracker' && validTrackerSection
-        ? rawSection
-        : module === 'engineering' && validEngineeringSection
-          ? rawSection
-          : module === 'quality-assurance' && validQualitySection
-            ? rawSection
-          : module === 'project-tracker'
-            ? 'calendar'
-            : module === 'engineering'
-              ? 'file-storage'
-              : module === 'quality-assurance'
-                ? 'assignment-rules'
-              : module === 'raid-log'
-                ? 'board'
-              : module === 'integrations'
-                ? 'api-keys'
-              : module === 'benny'
-                ? 'settings'
-              : 'overview',
-  }
-}
 
 function NoAccess({ detail }: { detail: string }) {
   return (
@@ -125,56 +73,46 @@ function AccessPreviewOverview({
 }
 
 export default function AdminConsole({
+  locationHash,
   currentAccountName,
   currentPortalRole,
   onPreviewAccess,
   onPreviewWalkthrough,
 }: {
+  locationHash: string
   currentAccountName: string | null
   currentPortalRole: string | null
   onPreviewAccess: (target: AdminAccessPreviewTarget) => void
   onPreviewWalkthrough: (target: AdminAccessPreviewTarget) => Promise<void>
 }) {
-  const route = parseRoute()
-  const activeModule = ADMIN_MODULES.find((module) => module.key === route.module) ?? ADMIN_MODULES[0]
+  const route = parseAdminRoute(locationHash)
+  const activeModule = route.item
   const panelHeadingRef = useRef<HTMLHeadingElement>(null)
+  const panelRef = useRef<HTMLElement>(null)
   const [trackerUser, setTrackerUser] = useState<ProjectTrackerUser | null>(null)
   const [permissionsLoading, setPermissionsLoading] = useState(true)
   const [permissionsError, setPermissionsError] = useState<string | null>(null)
+  const [permissionRevision, setPermissionRevision] = useState(0)
+  const refreshPermissions = () => setPermissionRevision((revision) => revision + 1)
 
   useEffect(() => {
-    let active = true
-    setPermissionsLoading(true)
-    setPermissionsError(null)
-    void trackerApi<ProjectTrackerUser>('/api/me')
+    const controller = new AbortController()
+    void trackerApi<ProjectTrackerUser>('/api/me', { signal: controller.signal })
       .then((user) => {
-        if (active) setTrackerUser(user)
+        if (controller.signal.aborted) return
+        setTrackerUser(user)
+        setPermissionsError(null)
       })
       .catch((cause) => {
-        if (active) setPermissionsError(toErrorMessage(cause))
+        if (controller.signal.aborted) return
+        if (cause instanceof TrackerApiError && (cause.status === 401 || cause.status === 403)) setTrackerUser(null)
+        setPermissionsError('Could not verify your administration permissions. Try again.')
       })
       .finally(() => {
-        if (active) setPermissionsLoading(false)
+        if (!controller.signal.aborted) setPermissionsLoading(false)
       })
-    return () => {
-      active = false
-    }
-  }, [route.module])
-
-  useEffect(() => {
-    const canonical = route.module === 'access'
-      ? route.section === 'preview'
-        ? '#/admin/access/preview'
-        : route.section === 'people'
-          ? '#/admin/access/people'
-          : '#/admin/access'
-      : `#/admin/${route.module}/${route.section}`
-    if (window.location.hash.split('?')[0] !== canonical) {
-      window.history.replaceState(null, '', canonical)
-    }
-    document.title = `${activeModule.label} Admin · Arda`
-    panelHeadingRef.current?.focus()
-  }, [activeModule.label, route.module, route.section])
+    return () => controller.abort()
+  }, [currentAccountName, permissionRevision])
 
   const granted = useMemo(
     () => new Set(trackerUser?.permissions ?? []),
@@ -182,7 +120,8 @@ export default function AdminConsole({
   )
   const canManageUsers = granted.has(PERMISSIONS.manageUsers)
   const canManageGroups = granted.has(PERMISSIONS.manageGroups)
-  const canPreviewAccess = currentPortalRole === 'Admin'
+  const isArdaAdmin = canOpenAdminConsole(currentPortalRole)
+  const canPreviewAccess = isArdaAdmin
   const canViewEngineeringSettings = granted.has('engineering.settings.view')
   const canViewQualitySettings = granted.has('quality-assurance.settings.view')
   const canManageQualityRules = granted.has('quality-assurance.rules.manage')
@@ -215,6 +154,7 @@ export default function AdminConsole({
   const selectedAccessSectionAllowed = selectedAccessSection === 'preview'
     ? canPreviewAccess
     : !permissionsLoading && !permissionsError && (selectedAccessSection === 'groups' ? canManageGroups : canManageUsers)
+  const hadAccessSectionPermission = selectedAccessSection === 'groups' ? canManageGroups : canManageUsers
   const firstAllowedAccessSection: ArdaAccessSection | undefined = permissionsLoading || permissionsError
     ? undefined
     : canManageGroups
@@ -228,8 +168,34 @@ export default function AdminConsole({
     : route.module === 'project-tracker' ? PROJECT_TRACKER_SECTIONS
     : route.module === 'engineering' ? ENGINEERING_SECTIONS
     : route.module === 'quality-assurance' ? QUALITY_SECTIONS : []).find((section) => section.key === route.section)
-  const pageTitle = activeSection?.label ?? activeModule.label
+  const pageTitle = activeSection?.label ?? activeModule?.label ?? 'Admin overview'
   const permissionsReady = !permissionsLoading && !permissionsError
+  const navigation = buildAdminNavigation({
+    isArdaAdmin,
+    canSeeBenny: permissionsReady && canAdministerBenny,
+    canManageGroups: permissionsReady && canManageGroups,
+    canManageUsers: permissionsReady && canManageUsers,
+    canPreviewAccess,
+    canOpenTrackerSection: (section) => permissionsReady && canOpenSection(section),
+    canViewEngineeringSettings: permissionsReady && canViewEngineeringSettings,
+    canManageEstimating: permissionsReady && (canManageEstimatingSettings || canManageEstimatingImportAccess),
+    canViewQualitySettings: permissionsReady && canViewQualitySettings,
+    canManageQualityTeams: permissionsReady && canManageQualityTeams,
+    canImportQualityShipments: permissionsReady && canImportQualityShipments,
+  })
+
+  useEffect(() => {
+    const canonicalHash = route.href + route.query
+    if (window.location.hash !== canonicalHash) {
+      window.history.replaceState(null, '', canonicalHash)
+    }
+  }, [route.href, route.query])
+
+  useEffect(() => {
+    document.title = pageTitle + ' · Arda'
+    if (panelRef.current) panelRef.current.scrollTop = 0
+    panelHeadingRef.current?.focus()
+  }, [pageTitle, route.href])
 
   useEffect(() => {
     if (route.module !== 'project-tracker'
@@ -269,40 +235,66 @@ export default function AdminConsole({
 
   return (
     <main className="portal-main admin-main" id="main-content">
-      <AdminNavigation
-        selected={route.module}
-        section={route.section}
-        canSeeAdminOnly={currentPortalRole === 'Admin'}
-        canSeeBenny={permissionsReady && canAdministerBenny}
-        canManageGroups={permissionsReady && canManageGroups}
-        canManageUsers={permissionsReady && canManageUsers}
-        canPreviewAccess={canPreviewAccess}
-        canOpenTrackerSection={(section) => permissionsReady && canOpenSection(section)}
-        canViewEngineeringSettings={permissionsReady && canViewEngineeringSettings}
-        canViewQualitySettings={permissionsReady && canViewQualitySettings}
-        canManageQualityTeams={permissionsReady && canManageQualityTeams}
-        canImportQualityShipments={permissionsReady && canImportQualityShipments}
-      />
-      <section className="admin-module-panel" aria-labelledby="admin-workspace-title">
+      <AdminNavigation currentHref={route.href} groups={navigation.groups} />
+      <section ref={panelRef} className="admin-module-panel" aria-labelledby="admin-workspace-title">
         <header className="admin-workspace-head">
           <div>
-            <p className="admin-breadcrumb">Administration <span aria-hidden="true">/</span> {activeModule.label}</p>
+            {activeModule && (
+              <nav className="admin-breadcrumb" aria-label="Breadcrumb">
+                <a href={ADMIN_OVERVIEW_HREF}>Admin overview</a>
+                {activeModule.label !== pageTitle && (
+                  <><span aria-hidden="true">/</span><span>{activeModule.label}</span></>
+                )}
+              </nav>
+            )}
             <h1 id="admin-workspace-title" ref={panelHeadingRef} tabIndex={-1}>{pageTitle}</h1>
-            <p className="admin-workspace-description">{activeModule.description}</p>
+            {activeModule && activeModule.key !== 'access' && (
+              <p className="admin-workspace-description">{activeModule.description}</p>
+            )}
           </div>
-          {activeModule.openUrl && <a className="ghost-button" href={activeModule.openUrl} target="_top">Open module <ExternalLink size={15} aria-hidden="true" /></a>}
+          {activeModule?.openUrl && (
+            <a className="ghost-button" href={activeModule.openUrl} target="_top">
+              Open {activeModule.label} <ExternalLink size={15} aria-hidden="true" />
+            </a>
+          )}
         </header>
         <div id="admin-section-panel" className="admin-workspace-content">
+          {route.module === 'overview' && (
+            <>
+              {permissionsError && (
+                <div className="admin-permission-error" role="alert">
+                  <span>{permissionsError}</span>
+                  <button type="button" className="ghost-button" onClick={refreshPermissions}>Retry</button>
+                </div>
+              )}
+              <AdminOverview
+                canManageUsers={permissionsReady && canManageUsers}
+                canManageGroups={permissionsReady && canManageGroups}
+                canPreviewAccess={canPreviewAccess}
+                applicationLinks={navigation.applicationLinks}
+                operationLinks={navigation.operationLinks}
+                systemLinks={navigation.systemLinks}
+                permissionsLoading={permissionsLoading}
+              />
+            </>
+          )}
           {route.module === 'access' && selectedAccessSection !== 'preview' && permissionsLoading && <div className="admin-loading" role="status">Checking Access permissions...</div>}
-          {route.module === 'access' && selectedAccessSection !== 'preview' && !permissionsLoading && permissionsError && <NoAccess detail={permissionsError} />}
+          {route.module === 'access' && selectedAccessSection !== 'preview' && !permissionsLoading && permissionsError && (
+            <div className="admin-permission-error" role="alert">
+              <span>{permissionsError}{hadAccessSectionPermission && ' Your unsaved edits are kept. Editing and saving are paused until permissions are verified.'}</span>
+              <button type="button" className="ghost-button" onClick={refreshPermissions}>Retry</button>
+            </div>
+          )}
           {route.module === 'access' && selectedAccessSection !== 'preview' && !permissionsLoading && !permissionsError && !selectedAccessSectionAllowed && <NoAccess detail={`Your groups do not grant permission to manage ${selectedAccessSection === 'people' ? 'people' : 'permission groups'}.`} />}
-          {route.module === 'access' && selectedAccessSection !== 'preview' && !permissionsLoading && !permissionsError && selectedAccessSectionAllowed && (
+          {route.module === 'access' && selectedAccessSection !== 'preview' && !permissionsLoading && hadAccessSectionPermission && (
             <AccessPanel
               key={selectedAccessSection}
               currentAccountName={trackerUser?.accountName ?? currentAccountName}
               canManageUsers={canManageUsers}
               canManageGroups={canManageGroups}
+              verificationBlocked={Boolean(permissionsError)}
               view={selectedAccessSection === 'people' ? 'people' : 'groups'}
+              onAccessChanged={refreshPermissions}
             />
           )}
           {route.module === 'access' && selectedAccessSection === 'preview' && !canPreviewAccess && <NoAccess detail="Access preview requires the Arda Administrator role." />}
@@ -336,10 +328,10 @@ export default function AdminConsole({
           {route.module === 'quality-assurance' && !permissionsLoading && !permissionsError && canViewQualitySettings && route.section === 'assignment-rules' && <QualityAssignmentRulesPanel canManage={canManageQualityRules} />}
           {route.module === 'quality-assurance' && !permissionsLoading && !permissionsError && canViewQualitySettings && route.section === 'teams' && !canManageQualityTeams && <NoAccess detail="Managing Quality teams requires the Manage Quality Teams permission." />}
           {route.module === 'quality-assurance' && !permissionsLoading && !permissionsError && canViewQualitySettings && route.section === 'teams' && canManageQualityTeams && <QualityTeamsPanel />}
-          {route.module === 'raid-log' && currentPortalRole !== 'Admin' && <NoAccess detail="The RAID Log is available only to Arda administrators." />}
-          {route.module === 'raid-log' && currentPortalRole === 'Admin' && <RaidLogPanel currentAccountName={trackerUser?.accountName ?? currentAccountName} />}
-          {route.module === 'errors' && currentPortalRole !== 'Admin' && <NoAccess detail="The Error Tracker is available only to Arda administrators." />}
-          {route.module === 'errors' && currentPortalRole === 'Admin' && <ErrorTrackerPanel />}
+          {route.module === 'raid-log' && !isArdaAdmin && <NoAccess detail="The RAID Log is available only to Arda administrators." />}
+          {route.module === 'raid-log' && isArdaAdmin && <RaidLogPanel currentAccountName={trackerUser?.accountName ?? currentAccountName} />}
+          {route.module === 'errors' && !isArdaAdmin && <NoAccess detail="The Error Tracker is available only to Arda administrators." />}
+          {route.module === 'errors' && isArdaAdmin && <ErrorTrackerPanel />}
           {route.module === 'estimating' && permissionsLoading && <div className="admin-loading" role="status">Checking Estimating permissions...</div>}
           {route.module === 'estimating' && !permissionsLoading && permissionsError && <NoAccess detail={permissionsError} />}
           {route.module === 'estimating' && !permissionsLoading && !permissionsError && !canManageEstimatingSettings && !canManageEstimatingImportAccess && <NoAccess detail="Your groups do not grant permission to administer Estimating settings or group import access." />}
@@ -356,10 +348,10 @@ export default function AdminConsole({
           {route.module === 'benny' && !permissionsLoading && permissionsError && <NoAccess detail={permissionsError} />}
           {route.module === 'benny' && !permissionsLoading && !permissionsError && !canAdministerBenny && <NoAccess detail="Benny administration requires the Arda Administrators group and the Manage Permission Groups permission." />}
           {route.module === 'benny' && !permissionsLoading && !permissionsError && canAdministerBenny && <BennySettingsPanel />}
-          {route.module === 'integrations' && currentPortalRole !== 'Admin' && <NoAccess detail="API key management requires the Arda Administrator role." />}
-          {route.module === 'integrations' && currentPortalRole === 'Admin' && <IntegrationCredentialsPanel key={currentAccountName} accountKey={currentAccountName ?? ''} />}
-          {route.module === 'api-customizer' && currentPortalRole !== 'Admin' && <NoAccess detail="API Customizer is available only to Arda administrators." />}
-          {route.module === 'api-customizer' && currentPortalRole === 'Admin' && <ApiCustomizerPanel />}
+          {route.module === 'integrations' && !isArdaAdmin && <NoAccess detail="API key management requires the Arda Administrator role." />}
+          {route.module === 'integrations' && isArdaAdmin && <IntegrationCredentialsPanel key={currentAccountName} accountKey={currentAccountName ?? ''} />}
+          {route.module === 'api-customizer' && !isArdaAdmin && <NoAccess detail="API Customizer is available only to Arda administrators." />}
+          {route.module === 'api-customizer' && isArdaAdmin && <ApiCustomizerPanel />}
         </div>
       </section>
     </main>

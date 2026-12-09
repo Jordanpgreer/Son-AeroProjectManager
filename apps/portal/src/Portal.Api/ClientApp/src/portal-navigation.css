@@ -1,0 +1,145 @@
+.portal:is(.arda-home-portal, .admin-portal) > .portal-top {
+  flex: none;
+  padding: 8px clamp(14px, 2vw, 28px);
+}
+
+.portal:is(.arda-home-portal, .admin-portal) .arda-logo-surface {
+  min-width: 125px;
+  height: 52px;
+}
+
+.portal:is(.arda-home-portal, .admin-portal) .brand .arda-logo-lockup { height: 52px; }
+
+.portal .arda-workspace-sidebar .arda-global-navigation__workspace-toggle { display: none; }
+.portal .arda-workspace-sidebar .arda-global-navigation__workspace-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+  min-width: 0;
+}
+.portal .arda-workspace-sidebar .arda-global-navigation__module-name { white-space: normal; overflow-wrap: anywhere; }
+.portal .arda-workspace-sidebar .arda-global-navigation__applications { padding: 3px; }
+
+.portal .arda-workspace-sidebar :is(.arda-global-navigation__home, .arda-global-navigation__module-toggle)[aria-current='page'] {
+  color: var(--steel-700);
+  background: var(--steel-tint);
+  border-color: var(--steel-tint-2);
+  box-shadow: inset 3px 0 var(--steel);
+}
+
+@media (min-width: 681px) {
+  .portal .arda-workspace:not(.is-access-preview) {
+    --portal-rail-expanded: 248px;
+    grid-template-columns: 72px minmax(0, 1fr);
+  }
+
+  .portal .arda-workspace.is-sidebar-pinned:not(.is-access-preview) {
+    grid-template-columns: var(--portal-rail-expanded) minmax(0, 1fr);
+  }
+
+  .portal .arda-workspace-sidebar {
+    position: relative;
+    z-index: 3;
+    width: var(--portal-rail-expanded);
+    min-height: 0;
+    padding: 14px 9px 10px;
+    background: var(--surface);
+  }
+
+  .portal .arda-workspace.is-sidebar-collapsed .arda-workspace-sidebar { width: 72px; }
+  .portal .arda-workspace:not(.is-sidebar-pinned, .is-sidebar-collapsed) .arda-workspace-sidebar {
+    box-shadow: var(--shadow-2);
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__administration {
+    margin-top: auto;
+    padding: 8px 3px 0;
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__applications { overflow-x: hidden; }
+
+  .portal .arda-workspace.is-sidebar-collapsed :is(.arda-global-navigation__home, .arda-global-navigation__module-toggle) {
+    gap: 0;
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation :is(a, button):focus-visible { outline-offset: -2px; }
+}
+
+@media (max-width: 680px) {
+  .portal .arda-workspace:not(.is-access-preview) { grid-template-rows: auto minmax(0, 1fr); }
+
+  .portal .arda-workspace-sidebar {
+    position: sticky;
+    z-index: 8;
+    top: 0;
+    align-self: start;
+    padding: 5px 12px;
+    overflow: visible;
+    background: var(--surface);
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation,
+  .portal .arda-workspace-sidebar .arda-global-navigation > nav {
+    display: flex;
+    align-items: center;
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__applications {
+    flex: 1;
+    padding: 0;
+    overflow: visible;
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__workspace-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 6px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink-2);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 650;
+    cursor: pointer;
+  }
+
+  .portal .arda-global-navigation__workspace-toggle:is(:hover, [aria-expanded='true']) {
+    background: var(--surface-2);
+    border-color: var(--line-2);
+    color: var(--ink);
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__workspace-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 12px;
+    display: none;
+    width: min(272px, calc(100vw - 24px));
+    max-height: 65dvh;
+    padding: 8px;
+    overflow: auto;
+    background: var(--surface);
+    border: 1px solid var(--line-2);
+    border-radius: 10px;
+    box-shadow: var(--shadow-2);
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__workspace-list[data-open='true'] { display: grid; }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__administration {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .portal .arda-workspace-sidebar .arda-global-navigation__home { width: auto; }
+  .portal .arda-workspace-sidebar :is(.arda-global-navigation__home, .arda-global-navigation__module-toggle) { min-height: 44px; }
+  .portal .arda-workspace-sidebar .arda-sidebar-pin { display: none; }
+}

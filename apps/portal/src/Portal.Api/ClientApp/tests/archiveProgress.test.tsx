@@ -58,6 +58,14 @@ it('clears a previously successful display after failure and recovers on the nex
   expect(host.textContent).not.toContain('unavailable')
 })
 
+it('hides the transient progress banner on Past Estimates and resumes after a successful retry', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(json(sample())))
+  await act(async () => root.render(<ArchiveProgressIndicator endpoint={endpoint} accountKey="a" hideUnavailable />))
+  expect(host.childElementCount).toBe(0)
+  await act(async () => vi.advanceTimersByTimeAsync(5_000))
+  expect(host.textContent).toContain('2 of 4 quotes ready')
+})
+
 it('shows denied permission clearly without displaying previous counts', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('', { status: 403 })))
   await act(async () => root.render(<ArchiveProgressIndicator endpoint={endpoint} accountKey="a" />))

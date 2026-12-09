@@ -75,8 +75,11 @@ Module activity uses the additive `FulcrumSyncActivities` table in the shared da
 created when tracking first runs. No separate subcontracting module is required.
 
 The UI polls read-only progress endpoints every five seconds after the previous request
-settles. Requests time out after fifteen seconds and retry automatically. Unavailable or
-stale progress is shown as unconfirmed; the UI does not retain a misleading success message.
+settles. Requests time out after fifteen seconds and retry automatically. The Admin Console
+shows unavailable or stale progress as unconfirmed. The Past Estimates list hides temporary
+status-request failures while retrying; actual failed or partial capture states remain visible.
+Progress appears on the archive list, rather than individual quote details. Neither view
+retains a misleading success message after a status-request failure.
 New captures refresh archive results and filter choices while preserving the selected quote,
 search, filters, and open import form. Reopening a page reads the saved job status again.
 After an interruption, the next full pull retries outstanding archive records using existing
