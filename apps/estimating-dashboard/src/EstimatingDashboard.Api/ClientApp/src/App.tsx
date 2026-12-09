@@ -2,6 +2,7 @@ import { useArdaSidebar, ArdaSidebarPin } from './ArdaSidebar'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import {
   AlertTriangle,
+  Archive,
   BookOpen,
   Calculator,
   ChevronDown,
@@ -34,6 +35,7 @@ import {
   type EstimatingPage,
 } from './estimatingNavigation'
 
+const PastEstimatesPage = lazy(() => import('./past-estimates/PastEstimatesPage'))
 const QuoteStatusPage = lazy(() => import('./vendor-quotes/QuoteStatusPage'))
 
 function defaultHubUrl() {
@@ -209,6 +211,7 @@ export default function App() {
     me,
     estimatingPermissions.manageInputs,
   ) && !me?.isPreview
+  const canViewPastEstimates = hasEstimatingPermission(me, estimatingPermissions.viewPastEstimates)
   const canViewHistory = hasEstimatingPermission(me, estimatingPermissions.viewHistory)
   const canViewQuotes = hasEstimatingPermission(me, estimatingPermissions.quotesView)
   const canViewQuoteStatus = hasEstimatingPermission(me, estimatingPermissions.quoteStatusView)
@@ -304,6 +307,11 @@ export default function App() {
             >
               <span className="nav-icon"><LayoutDashboard size={17} aria-hidden="true" /></span>
               <span className="nav-link-label">Quotes Dashboard</span>
+            </a>}
+            {canViewPastEstimates && <a className={`nav-link ${page === 'past-estimates' ? 'active' : ''}`} href="#/past-estimates"
+              aria-current={page === 'past-estimates' ? 'page' : undefined} title="Past Estimates">
+              <span className="nav-icon"><Archive size={17} aria-hidden="true" /></span>
+              <span className="nav-link-label">Past Estimates</span>
             </a>}
             {canViewQuoteStatus && <a
               className={`nav-link ${page === 'quote-status' ? 'active' : ''}`}
@@ -405,6 +413,9 @@ export default function App() {
             <LayoutDashboard size={16} aria-hidden="true" />
             Quotes
           </a>}
+          {canViewPastEstimates && <a href="#/past-estimates" aria-current={page === 'past-estimates' ? 'page' : undefined}>
+            <Archive size={16} aria-hidden="true" />Past Estimates
+          </a>}
           {canViewQuoteStatus && <a href="#/quote-status" aria-current={page === 'quote-status' ? 'page' : undefined}>
             <MessagesSquare size={16} aria-hidden="true" />
             Quote Status
@@ -436,6 +447,11 @@ export default function App() {
                 canGenerateQuotes={canManageQuotes && canManageInputs}
                 canViewAllQuotes={canViewHistory}
               />
+            )}
+            {page === 'past-estimates' && canViewPastEstimates && (
+              <Suspense fallback={<div className="qd-empty" role="status">Loading past estimates…</div>}>
+                <PastEstimatesPage key={me.accountName} canUpload={hasEstimatingPermission(me, estimatingPermissions.administerSettings) && !me.isPreview} />
+              </Suspense>
             )}
             {page === 'quote-status' && canViewQuoteStatus && (
               <Suspense fallback={<div role="status" className="quote-empty-state">Loading quote status…</div>}>

@@ -23,10 +23,11 @@ Average completion uses `Date to Estimating` through `Estimating Completion Date
 counting Monday through Friday inclusively. `RFQ Due Date` is the deadline used for
 on-time comparisons, not an input to elapsed estimating workdays.
 
-The personal dashboard currently withholds its average if any completed quote in
-the cohort lacks verified timing. A completed status alone does not establish a
-start or completion date. Never substitute record creation, modification, import,
-or due dates for the actual estimating dates.
+The Performance tab reports the average for completed quotes with verified timing
+in the selected cohort and shows how many contributed. The legacy personal stats
+endpoint requires timing for every completed quote. A completed status alone does
+not establish a start or completion date. Never substitute record creation,
+modification, import, or due dates for the actual estimating dates.
 
 Use the existing authenticated reads first:
 

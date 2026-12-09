@@ -38,6 +38,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <EmbeddedResource Include="ClientApp/public/brand/son-aero-lockup-light.png" LogicalName="EstimatingDashboard.QuoteLogo.png" />
     <EmbeddedResource Include="Assets\Templates\Fulcrum-Rubber-Estimating-Template.xlsx"
                       LogicalName="EstimatingDashboard.Api.Assets.Templates.Fulcrum-Rubber-Estimating-Template.xlsx" />
   </ItemGroup>

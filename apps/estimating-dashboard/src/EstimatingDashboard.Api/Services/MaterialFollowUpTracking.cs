@@ -48,10 +48,19 @@ internal static class MaterialFollowUpTracking
         && string.Equals(message.FromAddress, original.FromAddress, StringComparison.OrdinalIgnoreCase)
         && MaterialDraftTracking.MatchesConversation(link, message.ConversationId)
         && message.Subject.StartsWith("RE:", StringComparison.OrdinalIgnoreCase)
-        && string.Equals(message.Subject[3..].Trim(), original.Subject, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(OriginalSubject(message.Subject), OriginalSubject(original.Subject), StringComparison.OrdinalIgnoreCase)
         && BodyMatches(message.BodyText)
-        && link.RecipientEmails is { Count: > 0 } contacts
+        && OriginalVendorRecipients(link, original) is { Count: > 0 } contacts
         && contacts.All(Recipients(message).ToHashSet(StringComparer.OrdinalIgnoreCase).Contains);
+
+    private static string OriginalSubject(string subject)
+    {
+        while (subject.StartsWith("RE:", StringComparison.OrdinalIgnoreCase)) subject = subject[3..].TrimStart();
+        return subject.TrimEnd();
+    }
+
+    internal static IReadOnlyList<string> OriginalVendorRecipients(MaterialDraftLink link, VendorQuoteMessage original) =>
+        Recipients(original).Intersect(link.RecipientEmails ?? [], StringComparer.OrdinalIgnoreCase).ToArray();
 
     private static bool BodyMatches(string text)
     {

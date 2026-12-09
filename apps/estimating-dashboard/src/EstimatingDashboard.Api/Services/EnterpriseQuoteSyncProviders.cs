@@ -9,7 +9,8 @@ namespace EstimatingDashboard.Api.Services;
 internal sealed record EnterpriseQuotePullResult(
     IReadOnlyList<EstimatingHistoryImportRow> Rows,
     int RecordsReceived,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<FulcrumQuoteSnapshot>? ArchiveSnapshots = null);
 
 internal interface IEstimatingQuoteProvider : IEnterpriseIntegrationAdapter
 {
@@ -56,7 +57,7 @@ internal sealed class FulcrumEstimatingQuoteProvider(
         return new EnterpriseQuotePullResult(
             rows.Values.OrderBy(row => row.RowNumber).ToList(),
             snapshots.Count,
-            mapping.Warnings.Concat(inspection.Warnings).ToList());
+            mapping.Warnings.Concat(inspection.Warnings).ToList(), snapshots);
     }
 }
 

@@ -5,7 +5,6 @@ using EstimatingDashboard.Api.Models;
 using Microsoft.EntityFrameworkCore;
 using PdfSharp;
 using PdfSharp.Drawing;
-using PdfSharp.Fonts;
 using PdfSharp.Pdf;
 
 namespace EstimatingDashboard.Api.Services;
@@ -150,14 +149,12 @@ internal static class EstimatorSummaryPdfBuilder
     private static readonly XColor GreenTint = Color("E7F4ED");
     private static readonly XColor Red = Color("C73A2B");
     private static readonly XColor RedTint = Color("FBECE9");
-    private static readonly object FontLock = new();
-    private static bool fontsInitialized;
 
     public static byte[] Build(
         IReadOnlyList<EstimatorSummaryReportRow> estimators,
         EstimatingHistoryDashboardDto dashboard)
     {
-        EnsureFonts();
+        EstimatingPdfFonts.Initialize();
         using var document = new PdfDocument();
         document.Info.Title = $"Estimator Summary - {dashboard.PeriodLabel}";
         document.Info.Author = "SON-AERO";
@@ -456,17 +453,6 @@ internal static class EstimatorSummaryPdfBuilder
             new XSolidBrush(color),
             new XRect(x, y, width, height),
             format ?? XStringFormats.TopLeft);
-
-    private static void EnsureFonts()
-    {
-        if (fontsInitialized) return;
-        lock (FontLock)
-        {
-            if (fontsInitialized) return;
-            if (OperatingSystem.IsWindows()) GlobalFontSettings.UseWindowsFontsUnderWindows = true;
-            fontsInitialized = true;
-        }
-    }
 
     private static string Currency(decimal value) => value.ToString("$#,##0");
 

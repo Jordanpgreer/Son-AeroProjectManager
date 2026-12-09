@@ -36,8 +36,10 @@ internal sealed partial class QuoteMaterialPurchasingService
         if (MaterialFollowUpTracking.Project(link, messages, access, clock.GetUtcNow())?.State != MaterialFollowUpTracking.NeedsFollowUp)
             throw FollowUpUnavailable();
 
+        var vendorRecipients = MaterialFollowUpTracking.OriginalVendorRecipients(link, original);
+        if (vendorRecipients.Count == 0) throw FollowUpUnavailable();
         return new(original.SourceMessageId, original.Mailbox, original.Subject, MaterialFollowUpTracking.Recipients(original),
-            MaterialFollowUpTracking.Body, original.SentAt, original.ConversationId, link.RecipientEmails!);
+            MaterialFollowUpTracking.Body, original.SentAt, original.ConversationId, vendorRecipients);
     }
 
     private async Task<IReadOnlyList<VendorQuoteMessage>> FollowUpMessagesAsync(int quoteId, int[] requestIds, CancellationToken ct)

@@ -9,7 +9,7 @@ namespace EstimatingDashboard.Api.Services;
 public sealed partial class VendorQuoteService
 {
     private sealed record MaterialMessageMatch(VendorQuoteRequest? Request, MaterialPurchasingState? State,
-        MaterialDraftLink? Link, bool IsRateRequest, IReadOnlySet<int> ManagedRequestIds);
+        MaterialDraftLink? Link, bool IsRateRequest, IReadOnlySet<int> ManagedRequestIds, bool SuppressLegacy = false);
 
     private async Task<MaterialMessageMatch> MatchMaterialMessageAsync(int quoteId, string subjectItem,
         ImportVendorQuoteMessageDto dto, string vendor, string direction, string body,
@@ -17,7 +17,8 @@ public sealed partial class VendorQuoteService
     {
         var state = await db.Set<MaterialPurchasingState>().SingleOrDefaultAsync(x => x.QuoteHistoryId == quoteId, ct);
         var links = MaterialDraftTracking.Read(state);
-        var managed = links.Where(link => MaterialDraftTracking.ValidToken(link.Token)).Select(link => link.RequestId).ToHashSet();
+        var managed = links.Where(link => link.AutoMatch || MaterialDraftTracking.ValidToken(link.Token))
+            .Select(link => link.RequestId).ToHashSet();
         var noMatch = new MaterialMessageMatch(null, state, null, false, managed);
         if (state is null) return noMatch;
         var matches = new List<(MaterialDraftLink Link, bool Sent)>();
@@ -49,7 +50,9 @@ public sealed partial class VendorQuoteService
                     || MaterialDraftTracking.ContainsTemplate(link.TemplateText, body)))
                 matches.Add((link, false));
         }
-        if (matches.Count != 1) return noMatch;
+        if (matches.Count == 0) return await MatchDiscoveredRfqMailAsync(quoteId, subjectItem, dto, vendor, direction, body,
+            recipients, links, state, noMatch, ct);
+        if (matches.Count != 1) return noMatch with { SuppressLegacy = true };
         var match = matches[0];
         var request = await db.Set<VendorQuoteRequest>().SingleOrDefaultAsync(x => x.Id == match.Link.RequestId
             && x.QuoteHistoryId == quoteId, ct);
@@ -74,7 +77,7 @@ public sealed partial class VendorQuoteService
         if (match.Link.SentAt.HasValue && match.Link.SentAt < sent.SentAt)
             link = link with { SentAt = match.Link.SentAt };
         match.State.DraftsJson = JsonSerializer.Serialize(MaterialDraftTracking.Read(match.State)
-            .Select(existing => existing.ItemId == link.ItemId ? link : existing));
+            .Select(existing => existing.Kind == link.Kind && existing.ItemId == link.ItemId ? link : existing));
         match.State.Version++;
         match.State.UpdatedAt = clock.GetUtcNow();
         match.State.UpdatedBy = access.AccountName;
@@ -111,13 +114,19 @@ public sealed partial class VendorQuoteService
         var recipients = JsonSerializer.Deserialize<string[]>(message.ToAddressesJson) ?? [];
         var links = MaterialDraftTracking.Read(state).Where(link => link.IsCurrent && link.RequestId == request.Id
             && link.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state)
-            && MaterialDraftTracking.ValidToken(link.Token) && link.PreparedAt.HasValue
-            && message.SentAt.ToUnixTimeSeconds() >= link.PreparedAt.Value.ToUnixTimeSeconds()
-            && message.Subject == link.Subject && string.Equals(request.PartNumber, link.PartNumber, StringComparison.OrdinalIgnoreCase)
             && (message.MaterialDraftToken is null || string.Equals(message.MaterialDraftToken, link.Token, StringComparison.OrdinalIgnoreCase))
-            && link.RecipientEmails is { Count: > 0 } && link.RecipientEmails.All(email => recipients.Contains(email, StringComparer.OrdinalIgnoreCase))
-            && link.RecipientEmails.Contains(request.VendorEmail, StringComparer.OrdinalIgnoreCase)).ToArray();
+            && link.RecipientEmails is { Count: > 0 }
+            && RequestMatchesPurchasingLink(request, link)
+            && (ConfirmsPreparedDraft(link, message, recipients) || link.AutoMatch
+                && link.RecipientEmails.Contains(message.VendorEmail, StringComparer.OrdinalIgnoreCase)
+                && recipients.Contains(message.VendorEmail, StringComparer.OrdinalIgnoreCase))).ToArray();
         if (links.Length == 1)
             await RecordMaterialSendAsync(new(request, state, links[0], true, new HashSet<int> { request.Id }), message, access, ct);
     }
+
+    private static bool ConfirmsPreparedDraft(MaterialDraftLink link, VendorQuoteMessage message, string[] recipients) =>
+        MaterialDraftTracking.ValidToken(link.Token) && link.PreparedAt.HasValue
+        && message.SentAt.ToUnixTimeSeconds() >= link.PreparedAt.Value.ToUnixTimeSeconds()
+        && message.Subject == link.Subject
+        && link.RecipientEmails!.All(email => recipients.Contains(email, StringComparer.OrdinalIgnoreCase));
 }

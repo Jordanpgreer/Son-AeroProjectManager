@@ -10,20 +10,19 @@ namespace EstimatingDashboard.Api.Services;
 internal sealed class QuoteOutsideProcessingService(EstimatingAccessDbContext db, VendorQuoteService vendors,
     IFulcrumOutsideProcessingReader requirements, TimeProvider clock)
 {
-    public async Task<OutsideProcessingRequirementsDto> ReadAsync(int id, EstimatingAccessProfile access, CancellationToken ct)
-    {
-        var quote = await vendors.QuoteAsync(id, access, false, ct);
-        var state = await StateAsync(id, ct);
-        return await WithRequestsAsync(await InspectAsync(quote, state, ct), state, access, ct);
-    }
+    public Task<OutsideProcessingRequirementsDto> ReadAsync(int id, EstimatingAccessProfile access, CancellationToken ct) =>
+        InspectAndTrackAsync(id, access, discover: false, ct);
+
+    public Task<OutsideProcessingRequirementsDto> DiscoverAsync(int id, EstimatingAccessProfile access, CancellationToken ct) =>
+        InspectAndTrackAsync(id, access, discover: true, ct);
 
     public async Task<MaterialRfqDraftFile> DraftAsync(int id, string operationKey, EstimatingAccessProfile access, CancellationToken ct)
     {
         var quote = await vendors.QuoteAsync(id, access, true, ct);
         if (operationKey.Length != 64 || !operationKey.All(char.IsAsciiHexDigit))
             throw new VendorQuoteException(400, "Choose a valid outside processing operation.");
-        var state = await StateAsync(id, ct);
-        var inspection = await InspectAsync(quote, state, ct);
+        var inspectedState = await SnapshotAsync(id, ct);
+        var inspection = await InspectAsync(quote, inspectedState, ct);
         if (inspection.Warnings.FirstOrDefault() is { } warning)
             throw new VendorQuoteException(409, warning);
         var operation = inspection.Operations.SingleOrDefault(x => x.OperationKey == operationKey)
@@ -31,40 +30,28 @@ internal sealed class QuoteOutsideProcessingService(EstimatingAccessDbContext db
         if (operation.Status != "needs-rfq")
             throw new VendorQuoteException(409, operation.Issues.FirstOrDefault()
                 ?? "Review this OP's routing, vendor, and quantities in Fulcrum before opening a draft.");
+        using var tracking = await PurchasingTrackingLock.AcquireAsync(id, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var state = await StateAsync(id, ct);
+        var quantityFingerprint = RequireCurrentQuantities(inspectedState, state);
         var fingerprint = Fingerprint(operation);
         var links = MaterialDraftTracking.Read(state).ToList();
         var previous = links.SingleOrDefault(x => x.Kind == "op" && x.ItemId == operationKey);
-        var sameGeneration = previous is { IsCurrent: true } && previous.Fingerprint == fingerprint
-            && previous.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state)
-            && MaterialDraftTracking.ValidToken(previous.Token);
-        var token = sameGeneration ? previous!.Token! : Guid.NewGuid().ToString("N");
+        var requests = await RequestsAsync(id, ct);
+        var existing = FindRequest(operation, previous, requests);
+        var sameGeneration = IsCurrent(previous, existing, fingerprint, quantityFingerprint);
+        var token = sameGeneration && MaterialDraftTracking.ValidToken(previous!.Token) ? previous.Token! : Guid.NewGuid().ToString("N");
         var draft = OutsideProcessingRfqDraft.Create(inspection.QuoteNumber, operation, token);
-        var requests = await db.Set<VendorQuoteRequest>().Where(x => x.QuoteHistoryId == id).ToListAsync(ct);
-        var existing = requests.FirstOrDefault(x => x.Id == previous?.RequestId
-            && string.Equals(x.PartNumber, operation.PartNumber, StringComparison.OrdinalIgnoreCase)
-            && operation.VendorEmails.Contains(x.VendorEmail, StringComparer.OrdinalIgnoreCase));
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        int requestId;
-        if (existing is null)
-            requestId = (await vendors.CreateAsync(new(id, operation.VendorName ?? "", operation.VendorEmails[0],
-                RequestTitle(operation), PartNumber: operation.PartNumber), access, ct)).Request.Id;
-        else
+        if (!sameGeneration || previous!.Token != token)
         {
-            requestId = existing.Id;
-            if (!sameGeneration)
-                await vendors.UpdateAsync(existing.Id, new(existing.Version, existing.VendorName, existing.Title,
-                    VendorQuoteStatuses.Untouched, existing.FollowUpDate,
-                    "A new OP draft was prepared for current Fulcrum routing. Confirm sending before marking Waiting on vendor."), access, ct);
+            var requestId = await EnsureRequestAsync(id, operation, existing,
+                resetStatus: !sameGeneration && previous?.RequestId == existing?.Id, access, ct);
+            var link = sameGeneration ? previous! : NewLink(operation, requestId, fingerprint, quantityFingerprint,
+                autoMatch: previous?.AutoMatch == true);
+            ReplaceLink(links, link with { Token = token, PreparedAt = clock.GetUtcNow(),
+                Subject = $"Quote {inspection.QuoteNumber} - {operation.PartNumber}", TemplateText = draft.PlainText });
+            await SaveLinksAsync(quote, state, links, access, ct);
         }
-        links.RemoveAll(x => x.Kind == "op" && x.ItemId == operationKey);
-        links.Add(sameGeneration && previous!.RequestId == requestId ? previous : new(operationKey, requestId, fingerprint,
-            token, clock.GetUtcNow(), operation.PartNumber, $"Quote {inspection.QuoteNumber} - {operation.PartNumber}",
-            draft.PlainText, operation.VendorEmails.Select(email => email.ToLowerInvariant()).Distinct().ToArray(),
-            MaterialDraftTracking.QuantitiesFingerprint(state), Kind: "op"));
-        state ??= NewState(quote);
-        state.DraftsJson = JsonSerializer.Serialize(links);
-        Touch(state, access);
-        await vendors.SaveAsync(ct);
         await transaction.CommitAsync(ct);
         return draft;
     }
@@ -76,36 +63,141 @@ internal sealed class QuoteOutsideProcessingService(EstimatingAccessDbContext db
         return await requirements.InspectAsync(quote.Id, quote.QuoteNumber, quote.SourceId, quantities, ct);
     }
 
-    private async Task<OutsideProcessingRequirementsDto> WithRequestsAsync(OutsideProcessingRequirementsDto result,
-        MaterialPurchasingState? state, EstimatingAccessProfile access, CancellationToken ct)
+    private async Task<OutsideProcessingRequirementsDto> InspectAndTrackAsync(int id, EstimatingAccessProfile access,
+        bool discover, CancellationToken ct)
     {
-        var links = MaterialDraftTracking.Read(state);
-        if (result.PlanningSource == PurchasingPlanningSources.Fulcrum && state is not null
-            && links.Any(link => link.Kind == "op" && link.IsCurrent && !result.Operations.Any(op =>
-                op.OperationKey == link.ItemId && Fingerprint(op) == link.Fingerprint)))
+        var quote = await vendors.QuoteAsync(id, access, discover, ct);
+        var inspectedState = await SnapshotAsync(id, ct);
+        var result = await InspectAsync(quote, inspectedState, ct);
+        var snapshotLinks = MaterialDraftTracking.Read(inspectedState);
+        var canDiscover = discover && result.Warnings.Count == 0
+            && result.PlanningSource is PurchasingPlanningSources.Fulcrum or PurchasingPlanningSources.Mixed;
+        var quantityWarnings = result.QuantityWarnings ?? [];
+        var required = canDiscover
+            ? result.Operations.Where(op => IsTrackable(op, quantityWarnings)).ToArray()
+            : [];
+        var fingerprints = result.Operations.ToDictionary(op => op.OperationKey, Fingerprint, StringComparer.Ordinal);
+        var complete = result.PlanningSource == PurchasingPlanningSources.Fulcrum;
+        var canEdit = !access.IsPreview && VendorQuoteService.Has(access, EstimatingPermissions.ManageQuotes);
+        if (required.Length == 0 && (!canEdit || !complete || !snapshotLinks.Any(link => Stale(link, fingerprints))))
+            return await WithRequestsAsync(result with { PurchasingVersion = inspectedState?.Version ?? 0 },
+                snapshotLinks, fingerprints, MaterialDraftTracking.QuantitiesFingerprint(inspectedState), ct);
+
+        using var tracking = await PurchasingTrackingLock.AcquireAsync(id, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var state = await StateAsync(id, ct);
+        var quantityFingerprint = RequireCurrentQuantities(inspectedState, state);
+        var savedLinks = MaterialDraftTracking.Read(state);
+        var links = savedLinks.Select(link => complete && Stale(link, fingerprints)
+            ? link with { IsCurrent = false } : link).ToList();
+        var requests = await RequestsAsync(id, ct);
+        foreach (var operation in required)
         {
-            links = links.Select(link => link.Kind == "op" && link.IsCurrent && !result.Operations.Any(op =>
-                    op.OperationKey == link.ItemId && Fingerprint(op) == link.Fingerprint)
-                ? link with { IsCurrent = false } : link).ToArray();
-            if (!access.IsPreview && VendorQuoteService.Has(access, EstimatingPermissions.ManageQuotes))
+            var fingerprint = fingerprints[operation.OperationKey];
+            var previous = links.SingleOrDefault(link => link.Kind == "op" && link.ItemId == operation.OperationKey);
+            var existing = FindRequest(operation, previous, requests);
+            if (IsCurrent(previous, existing, fingerprint, quantityFingerprint))
             {
-                state.DraftsJson = JsonSerializer.Serialize(links);
-                Touch(state, access);
-                await vendors.SaveAsync(ct);
+                if (!previous!.AutoMatch) ReplaceLink(links, previous with { AutoMatch = true });
+                continue;
             }
+            var requestId = await EnsureRequestAsync(id, operation, existing,
+                resetStatus: previous?.RequestId == existing?.Id, access, ct);
+            ReplaceLink(links, NewLink(operation, requestId, fingerprint, quantityFingerprint, autoMatch: true));
         }
-        var requests = await db.Set<VendorQuoteRequest>().AsNoTracking().Where(x => x.QuoteHistoryId == result.QuoteHistoryId).ToListAsync(ct);
+        if (!links.SequenceEqual(savedLinks))
+        {
+            state = await SaveLinksAsync(quote, state, links, access, ct);
+            if (required.Length > 0)
+                await vendors.ReconcileDiscoveredRfqMailAsync(id, "op", access, ct);
+        }
+        var projection = await WithRequestsAsync(result, links, fingerprints, quantityFingerprint, ct);
+        await transaction.CommitAsync(ct);
+        return projection with { PurchasingVersion = state?.Version ?? 0 };
+    }
+
+    private async Task<OutsideProcessingRequirementsDto> WithRequestsAsync(OutsideProcessingRequirementsDto result,
+        IReadOnlyList<MaterialDraftLink> links, IReadOnlyDictionary<string, string> fingerprints, string quantityFingerprint, CancellationToken ct)
+    {
+        var requests = await RequestsAsync(result.QuoteHistoryId, ct);
         return result with { Operations = result.Operations.Select(op =>
         {
             var link = links.SingleOrDefault(x => x.Kind == "op" && x.IsCurrent && x.ItemId == op.OperationKey
-                && x.Fingerprint == Fingerprint(op)
-                && x.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state));
-            var request = requests.SingleOrDefault(x => x.Id == link?.RequestId
-                && string.Equals(x.PartNumber, op.PartNumber, StringComparison.OrdinalIgnoreCase)
-                && op.VendorEmails.Contains(x.VendorEmail, StringComparer.OrdinalIgnoreCase));
+                && x.Fingerprint == fingerprints[op.OperationKey] && x.QuantitiesFingerprint == quantityFingerprint);
+            var request = requests.SingleOrDefault(x => x.Id == link?.RequestId && MatchesRequest(op, x));
             return op with { RequestId = request?.Id, RequestStatus = request is null ? null : VendorQuoteStatuses.Normalize(request.Status),
                 SentAt = request is null ? null : link?.SentAt };
         }).ToArray() };
+    }
+
+    private async Task<int> EnsureRequestAsync(int id, OutsideProcessingOperationDto operation, VendorQuoteRequest? request,
+        bool resetStatus, EstimatingAccessProfile access, CancellationToken ct)
+    {
+        if (request is null)
+            return (await vendors.CreateAsync(new(id, operation.VendorName ?? "", operation.VendorEmails[0],
+                RequestTitle(operation), PartNumber: operation.PartNumber), access, ct)).Request.Id;
+        if (resetStatus && VendorQuoteStatuses.Normalize(request.Status) != VendorQuoteStatuses.Untouched)
+            await vendors.UpdateAsync(request.Id, new(request.Version, request.VendorName, request.Title,
+                VendorQuoteStatuses.Untouched, request.FollowUpDate,
+                "Fulcrum routing or quantities changed. Confirm a new OP request before marking Waiting on vendor."), access, ct);
+        return request.Id;
+    }
+
+    private static VendorQuoteRequest? FindRequest(OutsideProcessingOperationDto operation, MaterialDraftLink? previous,
+        IReadOnlyList<VendorQuoteRequest> requests) =>
+        requests.FirstOrDefault(request => request.Id == previous?.RequestId && MatchesRequest(operation, request))
+        ?? requests.FirstOrDefault(request => MatchesRequest(operation, request)
+            && string.Equals(request.Title, RequestTitle(operation), StringComparison.OrdinalIgnoreCase));
+
+    private static bool MatchesRequest(OutsideProcessingOperationDto operation, VendorQuoteRequest request) =>
+        string.Equals(request.PartNumber, operation.PartNumber, StringComparison.OrdinalIgnoreCase)
+        && operation.VendorEmails.Contains(request.VendorEmail, StringComparer.OrdinalIgnoreCase);
+
+    private static bool IsTrackable(OutsideProcessingOperationDto operation, IReadOnlyList<string> quantityWarnings) =>
+        (operation.Status == "needs-rfq" || operation.Status == "review-required" && operation.Issues.Count > 0
+            && operation.Issues.All(quantityWarnings.Contains)) && operation.OperationKey.Length == 64
+        && operation.OperationKey.All(char.IsAsciiHexDigit) && operation.OperationId.Length is > 0 and <= 200
+        && operation.PartNumber.Length is > 0 and <= 160 && !operation.PartNumber.Any(char.IsControl)
+        && operation.VendorName is { Length: > 0 and <= 200 } vendor && !string.IsNullOrWhiteSpace(vendor)
+        && !vendor.Any(char.IsControl) && operation.VendorEmails.Count > 0;
+
+    private static bool IsCurrent(MaterialDraftLink? link, VendorQuoteRequest? request, string fingerprint, string quantities) =>
+        link is { IsCurrent: true } && link.RequestId == request?.Id
+        && link.Fingerprint == fingerprint && link.QuantitiesFingerprint == quantities;
+
+    private static bool Stale(MaterialDraftLink link, IReadOnlyDictionary<string, string> fingerprints) =>
+        link.Kind == "op" && link.IsCurrent && fingerprints.GetValueOrDefault(link.ItemId) != link.Fingerprint;
+
+    private static MaterialDraftLink NewLink(OutsideProcessingOperationDto operation, int requestId, string fingerprint,
+        string quantities, bool autoMatch) => new(operation.OperationKey, requestId, fingerprint,
+        PartNumber: operation.PartNumber, RecipientEmails: operation.VendorEmails.Select(email => email.ToLowerInvariant()).Distinct().ToArray(),
+        QuantitiesFingerprint: quantities, Kind: "op", AutoMatch: autoMatch);
+
+    private static void ReplaceLink(List<MaterialDraftLink> links, MaterialDraftLink link)
+    {
+        links.RemoveAll(previous => previous.Kind == "op" && previous.ItemId == link.ItemId);
+        links.Add(link);
+    }
+
+    private async Task<MaterialPurchasingState> SaveLinksAsync(EstimatingQuoteHistoryRecord quote, MaterialPurchasingState? state,
+        IReadOnlyList<MaterialDraftLink> links, EstimatingAccessProfile access, CancellationToken ct)
+    {
+        state ??= new MaterialPurchasingState { QuoteHistory = quote, QuoteHistoryId = quote.Id };
+        if (db.Entry(state).State == EntityState.Detached) db.Add(state);
+        state.DraftsJson = JsonSerializer.Serialize(links);
+        state.Version++;
+        state.UpdatedAt = clock.GetUtcNow();
+        state.UpdatedBy = access.AccountName;
+        await vendors.SaveAsync(ct);
+        return state;
+    }
+
+    private static string RequireCurrentQuantities(MaterialPurchasingState? inspected, MaterialPurchasingState? current)
+    {
+        var fingerprint = MaterialDraftTracking.QuantitiesFingerprint(current);
+        if (MaterialDraftTracking.QuantitiesFingerprint(inspected) != fingerprint)
+            throw new VendorQuoteException(409, "The quoted quantities changed while reviewing outside processing. Refresh and retry.");
+        return fingerprint;
     }
 
     internal static string Fingerprint(OutsideProcessingOperationDto op) => VendorQuoteService.Hash(JsonSerializer.Serialize(new
@@ -123,8 +215,8 @@ internal sealed class QuoteOutsideProcessingService(EstimatingAccessDbContext db
     }
     private Task<MaterialPurchasingState?> StateAsync(int id, CancellationToken ct) =>
         db.Set<MaterialPurchasingState>().SingleOrDefaultAsync(x => x.QuoteHistoryId == id, ct);
-    private MaterialPurchasingState NewState(EstimatingQuoteHistoryRecord quote)
-    { var state = new MaterialPurchasingState { QuoteHistory = quote, QuoteHistoryId = quote.Id }; db.Add(state); return state; }
-    private void Touch(MaterialPurchasingState state, EstimatingAccessProfile access)
-    { state.Version++; state.UpdatedAt = clock.GetUtcNow(); state.UpdatedBy = access.AccountName; }
+    private Task<MaterialPurchasingState?> SnapshotAsync(int id, CancellationToken ct) =>
+        db.Set<MaterialPurchasingState>().AsNoTracking().SingleOrDefaultAsync(x => x.QuoteHistoryId == id, ct);
+    private Task<List<VendorQuoteRequest>> RequestsAsync(int id, CancellationToken ct) =>
+        db.Set<VendorQuoteRequest>().AsNoTracking().Where(x => x.QuoteHistoryId == id).ToListAsync(ct);
 }

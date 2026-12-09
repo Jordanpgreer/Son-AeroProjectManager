@@ -70,6 +70,105 @@ public sealed class OutsideProcessingDraftTests
     }
 
     [Fact]
+    public async Task Inspection_tracks_needed_operations_once_and_draft_reuses_the_discovered_thread()
+    {
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        var first = Operation(new string('a', 64), "op-1", "Heat Treat");
+        var second = Operation(new string('b', 64), "op-2", "Hard Anodize");
+        var missingVendor = Operation(new string('c', 64), "op-3", "Coat") with
+        {
+            Status = "review-required", VendorEmails = [], Issues = ["Select a vendor"]
+        };
+        var service = new QuoteOutsideProcessingService(fixture.Db, fixture.Vendors,
+            new Reader([first, second, missingVendor]), new Clock());
+        var id = fixture.QuoteId();
+        var editor = VendorQuoteTestFixture.Editor;
+
+        var before = await service.ReadAsync(id, editor, default);
+        Assert.All(before.Operations, operation => Assert.Null(operation.RequestId));
+        var denied = await Assert.ThrowsAsync<VendorQuoteException>(() =>
+            service.DiscoverAsync(id, editor with { IsPreview = true }, default));
+        Assert.Equal(403, denied.StatusCode);
+        Assert.Empty(await fixture.Db.Set<VendorQuoteRequest>().ToListAsync());
+
+        var review = await service.DiscoverAsync(id, editor, default);
+        var tracked = review.Operations.Where(op => op.RequestId.HasValue).ToArray();
+        Assert.Equal(2, tracked.Length);
+        Assert.NotEqual(tracked[0].RequestId, tracked[1].RequestId);
+        Assert.All(tracked, op =>
+        {
+            Assert.Equal(VendorQuoteStatuses.Untouched, op.RequestStatus);
+            Assert.Null(op.SentAt);
+        });
+        var state = await fixture.Db.Set<MaterialPurchasingState>().SingleAsync();
+        var beforeRepeat = state.Version;
+        Assert.True(review.PurchasingVersion > before.PurchasingVersion);
+        Assert.Equal(beforeRepeat, review.PurchasingVersion);
+        Assert.All(MaterialDraftTracking.Read(state), link =>
+        {
+            Assert.True(link.AutoMatch);
+            Assert.Equal("op", link.Kind);
+            Assert.Equal("PART-01", link.PartNumber);
+            Assert.Equal("op@example.test", Assert.Single(link.RecipientEmails!));
+            Assert.Null(link.Token);
+            Assert.Null(link.PreparedAt);
+            Assert.Null(link.SentAt);
+        });
+
+        var repeated = await service.DiscoverAsync(id, editor, default);
+        Assert.Equal(review.Operations.Select(op => op.RequestId), repeated.Operations.Select(op => op.RequestId));
+        Assert.Equal(review.PurchasingVersion, repeated.PurchasingVersion);
+        Assert.Equal(beforeRepeat, state.Version);
+
+        var draft = await service.DraftAsync(id, first.OperationKey, editor, default);
+        using var message = MimeMessage.Load(new MemoryStream(draft.Content));
+        var prepared = MaterialDraftTracking.Read(state).Single(link => link.ItemId == first.OperationKey);
+        Assert.Equal(message.Headers[MaterialDraftTracking.Header], prepared.Token);
+        Assert.True(prepared.AutoMatch);
+        Assert.Equal(tracked[0].RequestId, prepared.RequestId);
+        Assert.Null(prepared.SentAt);
+        Assert.Equal(2, await fixture.Db.Set<VendorQuoteRequest>().CountAsync());
+        Assert.Empty(await fixture.Db.Set<VendorQuoteMessage>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Routing_warnings_do_not_create_automatic_op_threads()
+    {
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        var operation = Operation(new string('a', 64), "op-1", "Heat Treat");
+        var service = new QuoteOutsideProcessingService(fixture.Db, fixture.Vendors,
+            new Reader([operation]) { Warnings = ["Confirm this quote's duplicate part lines before using the routing."] }, new Clock());
+        var result = await service.DiscoverAsync(fixture.QuoteId(), VendorQuoteTestFixture.Editor, default);
+        Assert.Null(Assert.Single(result.Operations).RequestId);
+        Assert.Empty(await fixture.Db.Set<VendorQuoteRequest>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task An_op_waiting_only_for_quantity_confirmation_is_tracked_and_cannot_prepare_a_draft()
+    {
+        const string quantityWarning = "PART-01: Confirm all quoted quantities before preparing this OP request.";
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        var operation = Operation(new string('a', 64), "op-1", "Heat Treat") with
+        {
+            Status = "review-required", Issues = [quantityWarning], QuoteQuantities = []
+        };
+        var service = new QuoteOutsideProcessingService(fixture.Db, fixture.Vendors,
+            new Reader([operation]) { QuantityWarnings = [quantityWarning] }, new Clock());
+        var id = fixture.QuoteId();
+        var result = await service.DiscoverAsync(id, VendorQuoteTestFixture.Editor, default);
+
+        var tracked = Assert.Single(result.Operations);
+        Assert.NotNull(tracked.RequestId);
+        Assert.Equal("review-required", tracked.Status);
+        Assert.Equal(VendorQuoteStatuses.Untouched, tracked.RequestStatus);
+        Assert.Null(tracked.SentAt);
+        var failure = await Assert.ThrowsAsync<VendorQuoteException>(() =>
+            service.DraftAsync(id, operation.OperationKey, VendorQuoteTestFixture.Editor, default));
+        Assert.Equal(409, failure.StatusCode);
+        Assert.Equal(quantityWarning, failure.Message);
+    }
+
+    [Fact]
     public async Task Missing_vendor_or_unconfirmed_quantities_blocks_op_draft()
     {
         await using var fixture = await VendorQuoteTestFixture.CreateAsync();

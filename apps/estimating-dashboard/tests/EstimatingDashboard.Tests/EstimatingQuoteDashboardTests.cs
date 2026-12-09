@@ -135,6 +135,41 @@ public sealed partial class EstimatingQuoteWorkflowServiceTests
     }
 
     [Fact]
+    public async Task Performance_averages_verified_durations_for_the_selected_estimator_and_rfq_due_month()
+    {
+        await using var fixture = await Fixture.CreateAsync(DashboardNow);
+        var dated = DashboardQuote(2025, new(2026, 10, 19));
+        dated.DateToEstimating = new(2026, 10, 9);
+        dated.EstimatingCompletionDate = new(2026, 10, 12);
+        var audited = DashboardQuote(2026, new(2026, 10, 20));
+        AddSourceAudit(audited, EstimatingQuoteAuditFields.AssignmentDate, null, "2026-10-08", DashboardNow.AddDays(-1));
+        AddSourceAudit(audited, EstimatingQuoteAuditFields.CompletionDate, null, "2026-10-12", DashboardNow.AddDays(-1));
+        var missing = DashboardQuote(2027, new(2026, 10, 21));
+        var invalid = DashboardQuote(2028, new(2026, 10, 22));
+        invalid.DateToEstimating = new(2026, 10, 21);
+        invalid.EstimatingCompletionDate = new(2026, 10, 20);
+        invalid.Workdays = 15;
+        var otherMonth = DashboardQuote(2029, new(2026, 11, 12));
+        otherMonth.DateToEstimating = new(2026, 10, 19);
+        otherMonth.EstimatingCompletionDate = new(2026, 10, 29);
+        var otherEstimator = DashboardQuote(2031, new(2026, 10, 27), "Morgan");
+        otherEstimator.Workdays = 10;
+        var records = new[] { dated, audited, missing, invalid, otherMonth, otherEstimator };
+        foreach (var record in records) record.IsCompleted = true;
+        fixture.Db.AddRange(records);
+        await fixture.Db.SaveChangesAsync();
+
+        var result = await fixture.Service.GetPerformanceAsync(Editor("Casey Lee"), "mine", null, default, month: "2026-10");
+        Assert.Equal(2.5m, result.Stats.AverageCompletionWorkdays);
+        Assert.Equal(2, result.Stats.CompletionSampleSize);
+        Assert.Equal(4, result.Stats.CompletedCount);
+
+        var empty = await fixture.Service.GetPerformanceAsync(Editor("Casey Lee"), "mine", null, default, month: "2026-09");
+        Assert.Null(empty.Stats.AverageCompletionWorkdays);
+        Assert.Equal(0, empty.Stats.CompletionSampleSize);
+    }
+
+    [Fact]
     public async Task Dashboard_estimator_filter_composes_with_table_filters_and_keeps_existing_row_access()
     {
         await using var fixture = await Fixture.CreateAsync(DashboardNow);

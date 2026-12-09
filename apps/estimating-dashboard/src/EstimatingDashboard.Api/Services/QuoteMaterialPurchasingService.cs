@@ -10,12 +10,27 @@ namespace EstimatingDashboard.Api.Services;
 internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbContext db, VendorQuoteService vendors,
     IFulcrumMaterialRequirementsReader requirements, TimeProvider clock)
 {
-    public async Task<MaterialRequirementsDto> ReadAsync(int id, EstimatingAccessProfile access, CancellationToken ct)
+    public Task<MaterialRequirementsDto> ReadAsync(int id, EstimatingAccessProfile access, CancellationToken ct) =>
+        InspectWithTrackingAsync(id, access, ct, discover: false);
+
+    public Task<MaterialRequirementsDto> DiscoverAsync(int id, EstimatingAccessProfile access, CancellationToken ct) =>
+        InspectWithTrackingAsync(id, access, ct, discover: true);
+
+    private async Task<MaterialRequirementsDto> InspectWithTrackingAsync(int id, EstimatingAccessProfile access, CancellationToken ct,
+        bool discover)
     {
         // Quote authorization precedes state access and all provider requests.
-        var quote = await vendors.QuoteAsync(id, access, false, ct);
+        var quote = await vendors.QuoteAsync(id, access, discover, ct);
+        var inspectedState = await StateSnapshotAsync(id, ct);
+        var result = await InspectAsync(quote, Selections(inspectedState), ct);
+        if (access.IsPreview || !VendorQuoteService.Has(access, EstimatingPermissions.ManageQuotes))
+            return await WithRequestsAsync(result, inspectedState, access, ct);
+
+        using var tracking = await PurchasingTrackingLock.AcquireAsync(id, ct);
         var state = await StateAsync(id, ct);
-        return await WithRequestsAsync(await InspectAsync(quote, Selections(state), ct), state, access, ct);
+        GuardInspectionQuantities(inspectedState, state);
+        state = await SynchronizeTrackingAsync(quote, result, state, discover, access, ct);
+        return await WithRequestsAsync(result, state, access, ct);
     }
 
     public async Task<MaterialRequirementsDto> SaveQuantitiesAsync(int id, SaveMaterialQuantitiesDto dto,
@@ -23,12 +38,15 @@ internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbC
     {
         var quote = await vendors.QuoteAsync(id, access, true, ct);
         var selections = Validate(dto.Quantities);
-        var state = await StateAsync(id, ct);
-        VendorQuoteService.Version(state?.Version ?? 0, dto.ExpectedVersion);
+        var inspectedState = await StateSnapshotAsync(id, ct);
+        VendorQuoteService.Version(inspectedState?.Version ?? 0, dto.ExpectedVersion);
         // Check current Fulcrum parts and compute successfully before saving corrections.
         var result = await InspectAsync(quote, selections, ct);
         if (selections.Any(selection => !result.Parts.Any(part => part.ItemId == selection.ItemId)))
             throw new VendorQuoteException(400, "A selected part is no longer on this Fulcrum quote. Refresh and confirm its current parts.");
+        using var tracking = await PurchasingTrackingLock.AcquireAsync(id, ct);
+        var state = await StateAsync(id, ct);
+        VendorQuoteService.Version(state?.Version ?? 0, dto.ExpectedVersion);
         state ??= NewState(quote);
         state.QuantitiesJson = JsonSerializer.Serialize(selections);
         Touch(state, access);
@@ -47,25 +65,28 @@ internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbC
         var quote = await vendors.QuoteAsync(id, access, true, ct);
         if (string.IsNullOrWhiteSpace(itemId) || itemId.Length > 100 || itemId.Any(char.IsControl))
             throw new VendorQuoteException(400, "Choose a valid material from this quote.");
-        var state = await StateAsync(id, ct);
+        var inspectedState = await StateSnapshotAsync(id, ct);
         // Fresh data prevents obsolete browser quantities, stock decisions, and recipients.
-        var review = await InspectAsync(quote, Selections(state), ct);
+        var review = await InspectAsync(quote, Selections(inspectedState), ct);
         var material = review.Materials.SingleOrDefault(x => x.ItemId == itemId)
             ?? throw new VendorQuoteException(404, "This material is not on the quote's current production BOM.");
+        using var tracking = await PurchasingTrackingLock.AcquireAsync(id, ct);
+        var state = await StateAsync(id, ct);
+        GuardInspectionQuantities(inspectedState, state);
         var fingerprint = Fingerprint(material);
         var links = Drafts(state).ToList();
         var previous = links.SingleOrDefault(x => x.Kind == "material" && x.ItemId == itemId);
-        var sameGeneration = previous is { IsCurrent: true } && previous.Fingerprint == fingerprint
-            && previous.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state)
-            && MaterialDraftTracking.ValidToken(previous.Token);
-        var token = sameGeneration ? previous!.Token! : Guid.NewGuid().ToString("N");
-        var draft = MaterialRfqDraft.Create(review.QuoteNumber, material, token);
         var requests = await db.Set<VendorQuoteRequest>().Where(x => x.QuoteHistoryId == id).ToListAsync(ct);
         // Only this material's saved link may be reused. Another material or an OP
         // can share the same part and vendor without sharing its RFQ history.
-        var existing = requests.FirstOrDefault(x => x.Id == previous?.RequestId
-            && string.Equals(x.PartNumber, material.PartNumber, StringComparison.OrdinalIgnoreCase)
-            && material.VendorEmails.Contains(x.VendorEmail, StringComparer.OrdinalIgnoreCase));
+        var existing = requests.FirstOrDefault(x => x.Id == previous?.RequestId && MatchesMaterialRequest(material, x));
+        var sameRequirements = existing is not null && previous is { IsCurrent: true } && previous.Fingerprint == fingerprint
+            && previous.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state);
+        var sameDraft = sameRequirements && MaterialDraftTracking.ValidToken(previous!.Token);
+        var token = sameDraft ? previous!.Token! : Guid.NewGuid().ToString("N");
+        var draft = MaterialRfqDraft.Create(review.QuoteNumber, material, token);
+        if (sameDraft) return draft;
+
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         int requestId;
         if (existing is null)
@@ -74,16 +95,17 @@ internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbC
         else
         {
             requestId = existing.Id;
-            if (!sameGeneration)
+            if (!sameRequirements)
                 await vendors.UpdateAsync(existing.Id, new(existing.Version, existing.VendorName, existing.Title,
                     VendorQuoteStatuses.Untouched, existing.FollowUpDate,
                     "A new material draft was prepared for the current full requirements. Confirm sending before marking Waiting on vendor."), access, ct);
         }
         links.RemoveAll(x => x.Kind == "material" && x.ItemId == itemId);
-        links.Add(sameGeneration && previous!.RequestId == requestId ? previous : new(itemId, requestId, fingerprint,
-            token, clock.GetUtcNow(), material.PartNumber, $"Quote {review.QuoteNumber} - {material.PartNumber}",
-            draft.PlainText, material.VendorEmails.Select(email => email.ToLowerInvariant()).Distinct().ToArray(),
-            MaterialDraftTracking.QuantitiesFingerprint(state)));
+        var link = sameRequirements ? previous! : new MaterialDraftLink(itemId, requestId, fingerprint,
+            PartNumber: material.PartNumber, RecipientEmails: VendorEmails(material),
+            QuantitiesFingerprint: MaterialDraftTracking.QuantitiesFingerprint(state), AutoMatch: previous?.AutoMatch == true);
+        links.Add(link with { Token = token, PreparedAt = clock.GetUtcNow(), Subject = $"Quote {review.QuoteNumber} - {material.PartNumber}",
+            TemplateText = draft.PlainText });
         state ??= NewState(quote);
         state.DraftsJson = JsonSerializer.Serialize(links);
         Touch(state, access);
@@ -110,21 +132,6 @@ internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbC
         EstimatingAccessProfile access, CancellationToken ct)
     {
         var links = Drafts(state);
-        if (result.PlanningSource == PurchasingPlanningSources.Fulcrum && state is not null
-            && links.Any(link => link.Kind == "material" && link.IsCurrent && !result.Materials.Any(material =>
-                material.ItemId == link.ItemId && Fingerprint(material) == link.Fingerprint)))
-        {
-            links = links.Select(link => link.Kind == "material" && link.IsCurrent && !result.Materials.Any(material =>
-                    material.ItemId == link.ItemId && Fingerprint(material) == link.Fingerprint)
-                ? link with { IsCurrent = false } : link).ToArray();
-            // Preview/read-only inspection may hide obsolete tracking locally but cannot mutate it.
-            if (!access.IsPreview && VendorQuoteService.Has(access, EstimatingPermissions.ManageQuotes))
-            {
-                state.DraftsJson = JsonSerializer.Serialize(links);
-                Touch(state, access);
-                await vendors.SaveAsync(ct);
-            }
-        }
         var requests = await db.Set<VendorQuoteRequest>().AsNoTracking().Where(x => x.QuoteHistoryId == result.QuoteHistoryId).ToListAsync(ct);
         var sentRequestIds = links.Where(link => link.Kind == "material" && link.IsCurrent && link.SentAt.HasValue)
             .Select(link => link.RequestId).Distinct().ToArray();
@@ -133,10 +140,8 @@ internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbC
         return result with { QuantityVersion = state?.Version ?? 0, Materials = result.Materials.Select(material =>
         {
             var link = links.SingleOrDefault(x => x.Kind == "material" && x.IsCurrent && x.ItemId == material.ItemId && x.Fingerprint == Fingerprint(material)
-                && (x.Token is null || x.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state)));
-            var request = requests.SingleOrDefault(x => x.Id == link?.RequestId
-                && string.Equals(x.PartNumber, material.PartNumber, StringComparison.OrdinalIgnoreCase)
-                && material.VendorEmails.Contains(x.VendorEmail, StringComparer.OrdinalIgnoreCase));
+                && ((!x.AutoMatch && x.Token is null) || x.QuantitiesFingerprint == MaterialDraftTracking.QuantitiesFingerprint(state)));
+            var request = requests.SingleOrDefault(x => x.Id == link?.RequestId && MatchesMaterialRequest(material, x));
             return material with { RequestId = request?.Id, RequestStatus = request is null ? null : VendorQuoteStatuses.Normalize(request.Status),
                 SentAt = request is null ? null : link?.SentAt,
                 FollowUp = request is null || link is null ? null : MaterialFollowUpTracking.Project(link, messages[request.Id], access, now) };
@@ -151,6 +156,8 @@ internal sealed partial class QuoteMaterialPurchasingService(EstimatingAccessDbC
     }));
     private Task<MaterialPurchasingState?> StateAsync(int id, CancellationToken ct) =>
         db.Set<MaterialPurchasingState>().SingleOrDefaultAsync(x => x.QuoteHistoryId == id, ct);
+    private Task<MaterialPurchasingState?> StateSnapshotAsync(int id, CancellationToken ct) =>
+        db.Set<MaterialPurchasingState>().AsNoTracking().SingleOrDefaultAsync(x => x.QuoteHistoryId == id, ct);
     private MaterialPurchasingState NewState(EstimatingQuoteHistoryRecord quote)
     { var state = new MaterialPurchasingState { QuoteHistory = quote, QuoteHistoryId = quote.Id }; db.Add(state); return state; }
     private void Touch(MaterialPurchasingState state, EstimatingAccessProfile access)

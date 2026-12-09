@@ -1,10 +1,11 @@
 import { estimatingPermissions } from './authorization.ts'
 
-export type EstimatingPage = 'quotes' | 'quote-status' | 'calculator' | 'history' | 'rates' | 'operation-rules'
+export type EstimatingPage = 'quotes' | 'past-estimates' | 'quote-status' | 'calculator' | 'history' | 'rates' | 'operation-rules'
 
-export const ESTIMATING_PAGE_ORDER: readonly EstimatingPage[] = ['quotes', 'quote-status', 'calculator', 'history', 'rates', 'operation-rules']
+export const ESTIMATING_PAGE_ORDER: readonly EstimatingPage[] = ['quotes', 'past-estimates', 'quote-status', 'calculator', 'history', 'rates', 'operation-rules']
 
 export const ESTIMATING_PAGE_PERMISSIONS: Readonly<Record<EstimatingPage, string>> = {
+  'past-estimates': estimatingPermissions.viewPastEstimates,
   quotes: estimatingPermissions.quotesView,
   'quote-status': estimatingPermissions.quoteStatusView,
   calculator: estimatingPermissions.calculatorView,
@@ -22,6 +23,7 @@ export function firstAccessibleEstimatingPage(permissions: readonly string[]) {
 }
 
 export const PAGE_META: Record<EstimatingPage, { eyebrow: string; title: string; subtitle: string }> = {
+  'past-estimates': { eyebrow: 'Estimating portfolio', title: 'Past Estimates', subtitle: '' },
   quotes: {
     eyebrow: 'Estimating portfolio', title: 'Quotes Dashboard',
     subtitle: '',

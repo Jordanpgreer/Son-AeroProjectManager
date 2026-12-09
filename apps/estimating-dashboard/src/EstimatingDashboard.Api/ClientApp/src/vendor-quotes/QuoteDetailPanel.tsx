@@ -19,9 +19,9 @@ import { quoteDetailsDirty, quoteDetailsDraft, quoteDetailsUpdate, rebaseQuoteDe
 import UpdateComposer from './UpdateComposer'
 import { assignQuoteMessage, updateQuoteStatus, updateVendorRequest } from './api'
 import { isUpdateDirty, mailtoVendor, makeUpdate, synchronizeActivityDraft, type UpdateDraft } from './model'
-import { loadMaterialRequirements } from './materialPurchasingApi'
+import { discoverMaterialRequirements, loadMaterialRequirements } from './materialPurchasingApi'
 import { materialFollowUpAge, materialFollowUpDueAt, materialGroups } from './materialPurchasingModel'
-import { loadOutsideProcessing } from './outsideProcessingApi'
+import { discoverOutsideProcessing, loadOutsideProcessing } from './outsideProcessingApi'
 import { usePurchasingReview } from './usePurchasingReview'
 import { purchasingReviewVisibility } from './purchasingReviewModel'
 import type { QuoteStatusDetail, VendorDetail, VendorMessage } from './types'
@@ -67,14 +67,24 @@ export default function QuoteDetailPanel({ detail, statuses, threadStatuses, can
   const [opDirty, setOpDirty] = useState(false)
   const [quantityRevision, setQuantityRevision] = useState(0)
   const quantityEditButton = useRef<HTMLButtonElement>(null)
+  const requestedThreadRefresh = useRef('')
+  const canDiscover = quote.canEdit && canManage
   const requestRevision = threads.map(({ request }) => `${request.id}:${request.version}:${request.status}`).join('|')
   const materialMessageRevision = threads.map(({ request, messages }) => `${request.id}:${messages.map(message => message.id).join(',')}`).join('|')
-  const materialReview = usePurchasingReview(quote.quoteHistoryId, `${draftReset}|${requestRevision}|${materialMessageRevision}`, loadMaterialRequirements, 'Fulcrum material requirements could not be loaded.')
+  const materialReview = usePurchasingReview(quote.quoteHistoryId, `${draftReset}|${requestRevision}|${materialMessageRevision}`,
+    canDiscover ? discoverMaterialRequirements : loadMaterialRequirements, 'Fulcrum material requirements could not be loaded.')
   const refreshMaterials = materialReview.refresh
   const purchasing = purchasingReviewVisibility(materialReview, materialDirty || quantityDirty || opDirty)
-  const opReview = usePurchasingReview(quote.quoteHistoryId, `${quantityRevision}|${draftReset}|${requestRevision}`, loadOutsideProcessing,
+  const opReview = usePurchasingReview(quote.quoteHistoryId, `${quantityRevision}|${draftReset}|${requestRevision}`,
+    canDiscover ? discoverOutsideProcessing : loadOutsideProcessing,
     'Outside processing could not be loaded.', purchasing.loadOutsideProcessing)
   const materials = materialReview.data?.materials ?? []
+  const knownThreadIds = new Set(detail.threads.map(item => item.request.id))
+  const missingThreadIds = [...materials, ...(opReview.data?.operations ?? [])]
+    .flatMap(item => item.requestId == null || knownThreadIds.has(item.requestId) ? [] : [item.requestId])
+    .sort((a, b) => a - b).join(',')
+  const requiresNewMaterialVersion = Boolean(materialReview.data
+    && (opReview.data?.purchasingVersion ?? 0) > materialReview.data.quantityVersion)
   const groups = materialGroups(materials)
   const followUpRequestIds = new Set(groups.followUps.map(material => material.requestId))
   const regularThreads = threads.filter(item => !followUpRequestIds.has(item.request.id))
@@ -111,6 +121,19 @@ export default function QuoteDetailPanel({ detail, statuses, threadStatuses, can
     && !emailDirty && !dirty && !overviewDirty && !lifecycle.dirty
   const removedCount = (detail.removedMessages?.length || 0) + (detail.removedNotes?.length || 0)
   const hasFollowUps = groups.followUps.length > 0
+  useEffect(() => {
+    if (materialReview.loading || opReview.loading) return
+    if (!missingThreadIds) { requestedThreadRefresh.current = ''; return }
+    if (!canDiscover || requestedThreadRefresh.current === missingThreadIds) return
+    requestedThreadRefresh.current = missingThreadIds
+    void onChanged().catch(() => {
+      if (requestedThreadRefresh.current === missingThreadIds) requestedThreadRefresh.current = ''
+    })
+  }, [canDiscover, materialReview.loading, opReview.loading, missingThreadIds, onChanged])
+  useEffect(() => {
+    if (canDiscover && requiresNewMaterialVersion && !missingThreadIds && !materialReview.loading && !materialReview.error)
+      refreshMaterials()
+  }, [canDiscover, requiresNewMaterialVersion, missingThreadIds, materialReview.loading, materialReview.error, refreshMaterials])
   useEffect(() => {
     if (!hasFollowUps) return
     setFollowUpNow(Date.now())
@@ -235,10 +258,17 @@ export default function QuoteDetailPanel({ detail, statuses, threadStatuses, can
     {lifecycle.alerts}
     <div className="qs-request-grid">
       <QuoteOverview detail={detail} canEdit={quote.canEdit && canManage} draft={overviewDraft} dirty={overviewDirty} saving={overviewSaving} busy={saving || rfqSaving || lifecycle.busy} saved={overviewSaved} error={overviewError}
-        quotedParts={<QuotedPartsTable data={materialReview.data} fallbackParts={detail.productionWarnings?.items ?? []} canEdit={quote.canEdit && canManage}
-          disabled={writeBusy || opDirty || materialDirty || Boolean(materialReview.error)} loading={materialReview.loading} resetToken={draftReset}
+        quotedParts={<QuotedPartsTable data={materialReview.data} fallbackParts={detail.productionWarnings?.items ?? []}
+          fulcrumQuoteUrl={detail.fulcrumQuoteUrl} canEdit={quote.canEdit && canManage}
+          disabled={writeBusy || opDirty || materialDirty || Boolean(materialReview.error)
+            || (canDiscover && (opReview.loading || requiresNewMaterialVersion))}
+          loading={materialReview.loading} resetToken={draftReset}
           onDirty={setQuantityDirty} editButtonRef={quantityEditButton}
-          onChanged={result => { materialReview.setData(result); setQuantityRevision(value => value + 1) }} />}
+          onChanged={result => {
+            materialReview.setData(result)
+            setQuantityRevision(value => value + 1)
+            if (canDiscover) refreshMaterials()
+          }} />}
         onViewProcessing={viewProcessing}
         onChange={value => { setOverviewDraft(value); setOverviewSaved(false) }} onSave={() => void saveOverview()} onDiscard={discardOverview} onDetailChanged={emailImported} />
       <section ref={activityRef} className="qs-request-card qs-activity-card" aria-label={activityThread ? `Activity ledger for ${activityThread.request.title}` : 'Activity ledger'}>

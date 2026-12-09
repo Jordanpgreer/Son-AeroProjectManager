@@ -170,7 +170,15 @@ internal sealed record FulcrumQuoteDto(
     decimal? TotalInPrimaryCurrency,
     Dictionary<string, JsonElement>? CustomFields,
     Dictionary<string, FulcrumExternalReferenceDto>? ExternalReferences,
-    JsonElement InternalNotes = default);
+    JsonElement InternalNotes = default,
+    DateTimeOffset? ModifiedUtc = null,
+    DateTimeOffset? QuotedDate = null,
+    string? NotesToCustomer = null,
+    JsonElement Contact = default,
+    JsonElement CurrencyInfo = default,
+    JsonElement BillingAddress = default,
+    JsonElement ShippingAddresses = default,
+    JsonElement PaymentTerms = default);
 
 internal sealed record FulcrumExternalReferenceDto(
     string? Type,
@@ -183,7 +191,12 @@ internal sealed record FulcrumQuoteReportDto(
     string? CustomerName,
     string? SalesPersonName,
     string? Status,
-    decimal? TotalInPrimaryCurrency);
+    decimal? TotalInPrimaryCurrency,
+    DateTimeOffset? QuotedDate = null,
+    DateTimeOffset? ClosedDate = null,
+    DateTimeOffset? ExpirationDate = null,
+    string? PublicNote = null,
+    decimal? Discount = null);
 
 internal sealed record FulcrumQuoteReportPageDto(
     IReadOnlyList<FulcrumQuoteReportDto> Data,

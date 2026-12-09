@@ -2,10 +2,15 @@ import type { ArdaStatus, PersonalQuote, PersonalQuoteStats } from './quoteWorkf
 
 export type DashboardScope = 'mine' | 'all'
 export type DashboardStatus = 'all' | 'active' | 'overdue' | 'completed' | ArdaStatus
+export interface DashboardVendorRfqsOutstanding {
+  toSend: number
+  awaitingReply: number
+}
 export interface DashboardQuote extends PersonalQuote {
   partNumbers: string[]
   canOpenQuoteStatus: boolean
   canGenerateEstimate: boolean
+  vendorRfqsOutstanding?: DashboardVendorRfqsOutstanding | null
 }
 export interface DashboardStats extends PersonalQuoteStats {
   activeCount: number; overdueCount: number

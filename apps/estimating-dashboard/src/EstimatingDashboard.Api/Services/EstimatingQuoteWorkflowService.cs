@@ -82,7 +82,8 @@ public sealed partial class EstimatingQuoteWorkflowService(
         int? Workdays);
 
     private async Task<EstimatingQuoteWorkflowStatsDto> StatsForRecordsAsync(
-        IReadOnlyList<WorkflowStatsRecord> records, CancellationToken cancellationToken)
+        IReadOnlyList<WorkflowStatsRecord> records, CancellationToken cancellationToken,
+        bool requireCompleteTiming = true)
     {
         var completed = records.Where(record => record.IsCompleted).ToList();
         var missingTiming = completed
@@ -111,7 +112,7 @@ public sealed partial class EstimatingQuoteWorkflowService(
         var lost = outcomes[FulcrumQuoteStatuses.Lost];
 
         return new EstimatingQuoteWorkflowStatsDto(
-            completed.Count > 0 && completionWorkdays.Count == completed.Count
+            completionWorkdays.Count > 0 && (!requireCompleteTiming || completionWorkdays.Count == completed.Count)
                 ? Math.Round(completionWorkdays.Average(), 1)
                 : null,
             completionWorkdays.Count,

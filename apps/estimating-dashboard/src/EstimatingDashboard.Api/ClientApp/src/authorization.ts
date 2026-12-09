@@ -23,6 +23,7 @@ export const estimatingPermissions = {
   viewHistory: 'estimating.history.view',
   importHistory: 'estimating.history.import',
   manageHistory: 'estimating.history.manage',
+  viewPastEstimates: 'estimating.past-estimates.view',
   quotesView: 'estimating.quotes.view',
   quoteStatusView: 'estimating.quote-status.view',
   calculatorView: 'estimating.calculator.view',

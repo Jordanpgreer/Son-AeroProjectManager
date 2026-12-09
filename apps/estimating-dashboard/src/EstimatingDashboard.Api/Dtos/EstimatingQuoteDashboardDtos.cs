@@ -9,6 +9,8 @@ public sealed record EstimatingQuotePerformanceDto(EstimatingQuoteDashboardStats
 
 public sealed record EstimatingPerformanceEstimatorDto(string Id, string Name);
 
+public sealed record EstimatingVendorRfqsOutstandingDto(int ToSend, int AwaitingReply);
+
 public sealed record EstimatingQuoteDashboardStatsDto(decimal? AverageCompletionWorkdays,
     int CompletionSampleSize, int WonCount, int LostCount, int CompletedCount,
     decimal WonTotalValue, decimal LostTotalValue, int ActiveCount, int OverdueCount,

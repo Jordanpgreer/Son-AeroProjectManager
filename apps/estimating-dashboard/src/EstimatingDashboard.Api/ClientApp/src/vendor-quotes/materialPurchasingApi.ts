@@ -19,6 +19,10 @@ export async function loadMaterialRequirements(id: number, signal?: AbortSignal)
   return response.json()
 }
 
+export async function discoverMaterialRequirements(id: number, signal?: AbortSignal): Promise<MaterialRequirements> {
+  return (await materialRequest(`/${id}/materials/review`, { method: 'POST', signal })).json()
+}
+
 export async function createMaterialDraft(id: number, itemId: string, signal?: AbortSignal): Promise<Blob> {
   const response = await materialRequest(`/${id}/materials/${encodeURIComponent(itemId)}/draft`, { method: 'POST', signal })
   const contentType = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()

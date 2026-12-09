@@ -72,12 +72,12 @@ public sealed class MaterialRfqDraftTests
         var app = builder.Build();
         app.MapGroup("/api").MapMaterialPurchasingEndpoints();
         var routes = ((IEndpointRouteBuilder)app).DataSources.SelectMany(x => x.Endpoints).OfType<RouteEndpoint>().ToList();
-        Assert.Equal(5, routes.Count);
+        Assert.Equal(6, routes.Count);
         Assert.All(routes, endpoint => Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
             policy => policy.Policy == EstimatingPolicies.QuoteStatusView));
         var editorRoutes = routes.Where(route => route.RoutePattern.RawText!.Contains("/follow-up")
             || !route.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods.Contains("GET"));
-        Assert.Equal(4, editorRoutes.Count());
+        Assert.Equal(5, editorRoutes.Count());
         Assert.All(editorRoutes, endpoint => Assert.Contains(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>(),
             policy => policy.Policy == EstimatingPolicies.Editor));
     }

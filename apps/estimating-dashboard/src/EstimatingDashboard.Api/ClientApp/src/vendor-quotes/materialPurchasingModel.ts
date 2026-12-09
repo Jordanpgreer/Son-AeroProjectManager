@@ -21,6 +21,17 @@ export function materialQuantityRange(minimum: number | null, maximum: number | 
   return `${values}${unit ? ` ${unit}` : ''}`
 }
 
+export function fulcrumItemUrl(verifiedQuoteUrl: string | null, itemId: string | null | undefined): string | null {
+  if (!verifiedQuoteUrl || !itemId?.trim() || itemId.length > 100 || itemId === '.' || itemId === '..') return null
+  try {
+    const tenant = new URL(verifiedQuoteUrl)
+    if (tenant.protocol !== 'https:' || tenant.username || tenant.password) return null
+    return new URL(`/ui/items/${encodeURIComponent(itemId)}/production`, tenant).href
+  } catch {
+    return null
+  }
+}
+
 export function canDraftMaterial(material: MaterialRequirement): boolean {
   return material.status === 'needs-rfq' && !!material.vendorId && material.vendorEmails.length > 0
     && material.requiredMinimum !== null && material.requiredMaximum !== null

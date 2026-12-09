@@ -54,6 +54,7 @@ public sealed partial class VendorQuoteService
         }
         var quoteId = explicitQuoteId ?? await db.QuoteHistory.Where(x => x.QuoteNumber == quoteNumber).Select(x => (int?)x.Id).SingleOrDefaultAsync(ct);
         if (!quoteId.HasValue) return new("unmatched", null, quoteNumber, "This quote is not yet in Arda. The connector can retry later.");
+        using var trackingLease = await PurchasingTrackingLock.AcquireAsync(quoteId.Value, ct);
         var quote = await QuoteAsync(quoteId.Value, access, true, ct);
         quoteNumber = quote.QuoteNumber;
         VendorQuoteRequest? explicitThread = null;
@@ -104,22 +105,22 @@ public sealed partial class VendorQuoteService
             : new MaterialMessageMatch(null, null, null, false, new HashSet<int>());
         if (direction == "outgoing" && materialMatch.Request is not null) dedup = materialDedup;
         var candidates = await db.Set<VendorQuoteRequest>().Where(x => x.QuoteHistoryId == quote.Id && x.VendorEmail == vendor).ToListAsync(ct);
-        // Prepared material RFQs require verified draft/conversation evidence, never subject alone.
+        // Managed RFQs use their specific purchasing matching rules.
         if (manual is null) candidates.RemoveAll(candidate => materialMatch.ManagedRequestIds.Contains(candidate.Id));
         // An explicit item suffix narrows every automatic matching path, including conversation
         // matches. Other contacts and unknown parts stay on the quote for manual assignment.
         if (subjectItem.Length > 0)
             candidates = candidates.Where(x => string.Equals(x.PartNumber, subjectItem, StringComparison.OrdinalIgnoreCase)).ToList();
         VendorQuoteRequest? request = explicitThread ?? materialMatch.Request;
-        if (manual is null && request is null && conversation is not null)
+        if (manual is null && !materialMatch.SuppressLegacy && request is null && conversation is not null)
         {
             var related = await db.Set<VendorQuoteMessage>().Where(x => x.QuoteHistoryId == quote.Id && x.VendorEmail == vendor
                 && x.ConversationId == conversation && x.RequestId != null && x.RemovedAt == null).Select(x => x.RequestId!.Value).Distinct().ToListAsync(ct);
             var match = candidates.Where(x => related.Contains(x.Id)).ToList();
             if (match.Count == 1) request = match[0];
         }
-        if (manual is null && request is null && candidates.Count == 1) request = candidates[0];
-        if (manual is null && subjectItem.Length == 0 && request is null && candidates.Count == 0)
+        if (manual is null && !materialMatch.SuppressLegacy && request is null && candidates.Count == 1) request = candidates[0];
+        if (manual is null && !materialMatch.SuppressLegacy && subjectItem.Length == 0 && request is null && candidates.Count == 0)
         {
             request = NewRequest(quote, vendor, Optional(dto.VendorName, "Vendor name", 200) ?? vendor,
                 $"Correspondence with {vendor}"[..Math.Min(240, $"Correspondence with {vendor}".Length)], null, access);

@@ -33,6 +33,7 @@ public static class EstimatingPermissions
     public const string AdministerRates = "estimating.rates.admin";
     public const string AdministerSettings = "estimating.settings.admin";
     public const string ViewHistory = "estimating.history.view";
+    public const string ViewPastEstimates = EstimatingPagePermissions.PastEstimatesView;
     public const string ImportHistory = "estimating.history.import";
     public const string ManageHistory = "estimating.history.manage";
     public const string QuotesView = EstimatingPagePermissions.QuotesDashboardView;
@@ -88,6 +89,8 @@ public static class EstimatingPolicies
     public const string ManageInputs = "EstimatingManageInputs";
     public const string AdministerRates = "EstimatingAdministerRates";
     public const string ViewHistory = "EstimatingViewHistory";
+    public const string ViewPastEstimates = "EstimatingViewPastEstimates";
+    public const string ExportPastEstimates = "EstimatingExportPastEstimates";
     public const string ImportHistory = "EstimatingImportHistory";
     public const string ManageHistory = "EstimatingManageHistory";
     public const string QuotesView = "EstimatingQuotesView";

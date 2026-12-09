@@ -10,12 +10,16 @@ export default function QuoteDashboardTable({ data, loading, unavailable, localQ
   onGenerate: (quote: DashboardQuote) => void; onPage: (page: number) => void
 }) {
   const pages = data ? dashboardLastPage(data.total, data.pageSize) : 1
+  const hasOpenQuotes = data?.records.some(quote => !quote.isCompleted)
+  const hasCompletedQuotes = data?.records.some(quote => quote.isCompleted)
+  const summaryHeading = !hasOpenQuotes ? 'Value'
+    : hasCompletedQuotes ? 'Vendor RFQs Outstanding / Value' : 'Vendor RFQs Outstanding'
   return <section className="qd-table-card" id="quote-dashboard-results" aria-label="Quotes" aria-busy={loading}>
     {loading && !data ? <div className="qd-empty" role="status"><LoaderCircle className="is-spinning" size={23} />Loading quotes…</div>
       : !data && unavailable ? <div className="qd-empty" role="status">Quote results are unavailable.</div>
         : !data || data.records.length === 0 ? <div className="qd-empty" role="status"><strong>No quotes in this view</strong><span>Try a different search or quote filter.</span></div>
         : <div className="qd-table-scroll"><table className="qd-table">
-          <thead><tr><th scope="col">Quote</th><th scope="col">Part number</th><th scope="col">Customer</th><th scope="col">Estimator</th><th scope="col">Arda status</th><th scope="col">RFQ due</th><th scope="col">Value</th></tr></thead>
+          <thead><tr><th scope="col">Quote</th><th scope="col">Part number</th><th scope="col">Customer</th><th scope="col">Estimator</th><th scope="col">Arda status</th><th scope="col">RFQ due</th><th scope="col" className={hasOpenQuotes ? 'qd-rfq-heading' : 'qd-value'}>{summaryHeading}</th></tr></thead>
           <tbody>{data.records.map(quote => {
             const href = quote.canOpenQuoteStatus ? quoteStatusUrl(quote.quoteNumber) : null
             const linkedQuotes = localQuotes.filter(local => local.sourceQuote?.quoteHistoryId === quote.id)
@@ -42,7 +46,8 @@ export default function QuoteDashboardTable({ data, loading, unavailable, localQ
               <td>{quote.estimatingRep || 'Unassigned'}</td>
               <td><span className="qd-status" data-status={quote.ardaStatus ?? 'Untouched'}><i aria-hidden="true" />{quote.ardaStatus ?? 'Untouched'}</span></td>
               <td><span className={`qd-due${quote.isOverdue ? ' is-overdue' : ''}`}>{formatOptionalDate(quote.rfqDueDate?.slice(0, 10) ?? null)}{quote.isOverdue && <small>Overdue</small>}</span></td>
-              <td className="qd-value">{currency(quote.totalValue)}</td>
+              {quote.isCompleted ? <td className="qd-value">{currency(quote.totalValue)}</td>
+                : <td className="qd-rfqs"><VendorRfqCounts counts={quote.vendorRfqsOutstanding} /></td>}
             </tr>
           })}</tbody>
         </table></div>}
@@ -52,4 +57,15 @@ export default function QuoteDashboardTable({ data, loading, unavailable, localQ
       <button type="button" disabled={loading || data.page >= pages} onClick={() => onPage(data.page + 1)}>Next<ChevronRight size={15} /></button>
     </nav>}
   </section>
+}
+
+function VendorRfqCounts({ counts }: { counts: DashboardQuote['vendorRfqsOutstanding'] }) {
+  if (!counts) return <span className="qd-rfq-empty">RFQ data unavailable</span>
+  const { toSend, awaitingReply } = counts
+  if (toSend === 0 && awaitingReply === 0) return <span className="qd-rfq-empty">None outstanding</span>
+  return <span className="qd-rfq-counts">
+    {toSend > 0 && <span><strong>{toSend.toLocaleString()}</strong> to send</span>}
+    {toSend > 0 && awaitingReply > 0 && <span aria-hidden="true"> · </span>}
+    {awaitingReply > 0 && <span><strong>{awaitingReply.toLocaleString()}</strong> awaiting reply</span>}
+  </span>
 }

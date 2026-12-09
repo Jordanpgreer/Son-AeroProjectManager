@@ -1,0 +1,37 @@
+import { useEffect, useState } from 'react'
+import { estimatingAdminApi } from './estimatingApi'
+import { resolveModuleApplicationUrl } from './moduleUrls'
+
+interface ArchiveCoverage {
+  storedQuotes: number
+  lastFullPullQuotes: number | null
+  lastFullPullUtc: string | null
+}
+
+export default function PastEstimatesBackupPanel() {
+  const [coverage, setCoverage] = useState<ArchiveCoverage | null>(null)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    const controller = new AbortController()
+    estimatingAdminApi<ArchiveCoverage>('/api/past-estimates/coverage', { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setCoverage(data) })
+      .catch(reason => { if (!controller.signal.aborted) setError(reason.message) })
+    return () => controller.abort()
+  }, [])
+
+  return <section className="admin-surface" aria-labelledby="past-estimates-backup">
+    <header className="admin-surface-head">
+      <div>
+        <h2 id="past-estimates-backup">Past Estimates backup</h2>
+        <p>Download all archived quotes, revisions, part lines, quantity prices, and fees.</p>
+        {coverage && <p>{coverage.storedQuotes.toLocaleString()} quotes stored in Arda.{' '}
+          {coverage.lastFullPullQuotes == null ? 'Awaiting the first full Fulcrum pull.'
+            : <>Fulcrum returned {coverage.lastFullPullQuotes.toLocaleString()} quotes in the last full pull
+              {coverage.lastFullPullUtc && <> on {new Date(coverage.lastFullPullUtc).toLocaleString()}</>}.</>}
+        </p>}
+        {error && <p role="alert">Archive counts could not be loaded. {error}</p>}
+      </div>
+      <a className="ghost-button" href={resolveModuleApplicationUrl(window.location, 5160) + '/api/past-estimates/backup.xlsx'}>Download Excel backup</a>
+    </header>
+  </section>
+}

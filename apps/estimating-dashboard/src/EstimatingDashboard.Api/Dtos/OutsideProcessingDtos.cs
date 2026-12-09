@@ -3,7 +3,7 @@ namespace EstimatingDashboard.Api.Dtos;
 public sealed record OutsideProcessingRequirementsDto(int QuoteHistoryId, int QuoteNumber,
     DateTimeOffset CheckedAt, IReadOnlyList<OutsideProcessingOperationDto> Operations,
     IReadOnlyList<string> Warnings, string PlanningSource = PurchasingPlanningSources.Unknown,
-    IReadOnlyList<string>? QuantityWarnings = null);
+    IReadOnlyList<string>? QuantityWarnings = null, int PurchasingVersion = 0);
 
 public sealed record OutsideProcessingOperationDto(string OperationKey, string ItemId,
     string OperationId, string PartNumber, string Name, string? Instructions,

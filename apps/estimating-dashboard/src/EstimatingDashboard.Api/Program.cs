@@ -17,6 +17,9 @@ builder.Services.AddScoped<EstimatingUserService>();
 builder.Services.AddScoped<EstimatingAccessPreviewService>();
 builder.Services.AddScoped<IEstimatingAccessStore, EstimatingAccessStore>();
 builder.Services.AddScoped<EstimatingHistorySchemaInitializer>();
+builder.Services.AddScoped<PastEstimateArchive>();
+builder.Services.AddSingleton<PastEstimateBackfillQueue>();
+builder.Services.AddHostedService<PastEstimateBackfillWorker>();
 builder.Services.AddScoped<DevelopmentQuoteFolderDemoSeeder>();
 builder.Services.AddScoped<VendorQuoteSchemaInitializer>();
 builder.Services.AddScoped<VendorQuoteService>();
@@ -128,6 +131,11 @@ else
 
 builder.Services.AddAuthorization(options =>
 {
+    options.AddPolicy(EstimatingPolicies.ViewPastEstimates, policy => policy
+        .RequireClaim(EstimatingPolicies.PermissionClaim, EstimatingPermissions.ViewPastEstimates));
+    options.AddPolicy(EstimatingPolicies.ExportPastEstimates, policy => policy
+        .RequireClaim(EstimatingPolicies.PermissionClaim, EstimatingPermissions.ViewPastEstimates)
+        .RequireClaim(EstimatingPolicies.PermissionClaim, EstimatingPermissions.AdministerSettings));
     options.AddPolicy(
         EstimatingPolicies.Viewer,
         policy => policy.RequireClaim(
@@ -204,6 +212,8 @@ await using (var scope = app.Services.CreateAsyncScope())
 app.UseArdaErrorTracking();
 app.Use(async (context, next) =>
 {
+    if (context.Request.Path.StartsWithSegments("/api/past-estimates"))
+        context.Response.Headers.CacheControl = "private, no-store";
     context.Response.OnStarting(() =>
     {
         if (context.Response.ContentType?.StartsWith("text/html", StringComparison.OrdinalIgnoreCase) == true)
@@ -342,7 +352,11 @@ api.MapGet("/benny/idle-settings", async (
         cancellationToken)))
     .RequireAuthorization(EstimatingPolicies.Viewer);
 api.MapEstimatingHistoryEndpoints();
+api.MapPastEstimateEndpoints();
+api.MapPastEstimateRevisionImport();
+api.MapPastEstimatePdfEndpoints();
 api.MapQuoteTimingDiagnosticEndpoints();
+api.MapPastEstimateRevisionFileEndpoints();
 api.MapEstimatingQuoteWorkflowEndpoints();
 api.MapVendorQuoteEndpoints();
 api.MapQuoteStatusEndpoints();

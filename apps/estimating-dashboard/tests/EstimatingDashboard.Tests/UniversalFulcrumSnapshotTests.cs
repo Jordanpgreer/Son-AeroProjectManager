@@ -166,6 +166,8 @@ public sealed class UniversalFulcrumSnapshotTests
     [InlineData("https://api.fulcrumpro.us/api/vendors/a/contacts/list", "POST", true)]
     [InlineData("https://api.fulcrumpro.us/api/items/list/v2", "POST", true)]
     [InlineData("https://api.fulcrumpro.us/api/quotes/a", "GET", true)]
+    [InlineData("https://api.fulcrumpro.us/api/quotes/a/fee-line-items/list", "POST", true)]
+    [InlineData("https://api.fulcrumpro.us/api/quotes/a/fee-line-items", "POST", false)]
     [InlineData("https://api.fulcrumpro.us/api/quotes/a/part-line-items/b/make-summary", "GET", true)]
     [InlineData("https://api.fulcrumpro.us/api/quotes/a/part-line-items/b/routing/c/operations/list", "POST", true)]
     [InlineData("https://api.fulcrumpro.us/api/quotes/a/part-line-items/b/routing/c/input-items/list", "POST", true)]

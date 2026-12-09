@@ -242,7 +242,7 @@ public sealed class EstimatingAccessPreviewService(
         string actor,
         string targetKey)
     {
-        var role = ApplicationModuleCatalog.RoleForPermissions(ApplicationModules.Estimating, permissions);
+        var role = EstimatingAccessStore.RoleFor(permissions);
         if (role is null) return null;
         return new EstimatingAccessProfile(
             userId,

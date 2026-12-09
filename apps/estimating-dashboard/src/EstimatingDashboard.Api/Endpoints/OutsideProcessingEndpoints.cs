@@ -14,6 +14,9 @@ internal static class OutsideProcessingEndpoints
         group.AddEndpointFilter(ReviewFilter);
         group.MapGet("", async (int id, HttpContext ctx, QuoteOutsideProcessingService service, CancellationToken ct) =>
             Results.Ok(await service.ReadAsync(id, Access(ctx), ct)));
+        group.MapPost("/review", async (int id, HttpContext ctx, QuoteOutsideProcessingService service, CancellationToken ct) =>
+            Results.Ok(await service.DiscoverAsync(id, Access(ctx), ct)))
+            .RequireAuthorization(EstimatingPolicies.Editor);
         group.MapPost("/{operationKey}/draft", async (int id, string operationKey, HttpContext ctx,
             QuoteOutsideProcessingService service, CancellationToken ct) =>
         {

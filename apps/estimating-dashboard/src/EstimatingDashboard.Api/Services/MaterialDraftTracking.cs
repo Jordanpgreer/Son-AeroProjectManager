@@ -9,7 +9,7 @@ internal sealed record MaterialDraftLink(string ItemId, int RequestId, string Fi
     string? Subject = null, string? TemplateText = null, IReadOnlyList<string>? RecipientEmails = null,
     string? QuantitiesFingerprint = null, bool IsCurrent = true, DateTimeOffset? SentAt = null,
     string? SentSourceId = null, string? ConversationId = null, IReadOnlyList<string>? ConversationIds = null,
-    string Kind = "material");
+    string Kind = "material", bool AutoMatch = false);
 
 internal static class MaterialDraftTracking
 {

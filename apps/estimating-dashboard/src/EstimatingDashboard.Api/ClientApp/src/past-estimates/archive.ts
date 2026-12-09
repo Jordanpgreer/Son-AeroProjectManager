@@ -1,0 +1,129 @@
+export interface PastEstimateRow {
+  id: string
+  quoteNumber: number
+  customer: string | null
+  estimator: string | null
+  salesPerson: string | null
+  outcome: string | null
+  rfqReference: string | null
+  rfqDueDate: string | null
+  totalValue: number | null
+  currency: string | null
+  partNumbers: string[]
+}
+
+export interface ArchiveList {
+  items: PastEstimateRow[]
+  totalCount: number
+  page: number
+  pageSize: number
+}
+
+export interface ArchiveFilters {
+  outcomes: string[]
+  customers: string[]
+  estimators: string[]
+  salesPeople: string[]
+}
+
+export interface ArchiveVersion {
+  id: number
+  label: string
+  sourceRevision: string | null
+  isCurrent: boolean
+  capturedUtc: string
+  revisionDate?: string | null
+}
+
+interface ArchivedPart {
+  id: string
+  number: string | null
+  revision: string | null
+  description: string | null
+  leadTime: string | null
+  unit: string | null
+  quantity: number | null
+  unitPrice: number | null
+  total: number | null
+  tiers: { quantity: number | null; unitPrice: number | null; showOnPdf?: boolean | null }[]
+}
+
+interface ArchivedFee {
+  id: string
+  name: string | null
+  description: string | null
+  quantity: number | null
+  unitPrice: number | null
+  total: number | null
+  partLineId: string | null
+}
+
+export interface ArchiveDetail {
+  id: string
+  versionId: number
+  versionLabel: string
+  sourceRevision: string | null
+  isCurrent: boolean
+  capturedUtc: string
+  versions: ArchiveVersion[]
+  document: {
+    quoteNumber: number
+    customer: string | null
+    salesPerson: string | null
+    estimator: string | null
+    outcome: string | null
+    rfqReference: string | null
+    receivedDate: string | null
+    assignedDate: string | null
+    completedDate: string | null
+    dueDate: string | null
+    totalCurrency: string | null
+    total: number | null
+    currency: string | null
+    contact: string | null
+    customerNotes: string | null
+    quotedDate: string | null
+    closedDate: string | null
+    expirationDate: string | null
+    revision: string | null
+    parts: ArchivedPart[]
+    fees: ArchivedFee[]
+  }
+}
+
+export function archiveLink(params: URLSearchParams, changes: Record<string, string | null>) {
+  const next = new URLSearchParams(params)
+  for (const [key, value] of Object.entries(changes)) {
+    if (value) next.set(key, value)
+    else next.delete(key)
+  }
+  return '#/past-estimates' + (next.size ? '?' + next.toString() : '')
+}
+
+export function revisionPdfUrl(sourceId: string, versionId: number, download = false) {
+  const query = new URLSearchParams({ versionId: String(versionId) })
+  if (download) query.set('download', 'true')
+  return '/api/past-estimates/' + encodeURIComponent(sourceId) + '/revision.pdf?' + query
+}
+
+export function revisionOptionLabel(version: ArchiveVersion) {
+  if (version.revisionDate && version.sourceRevision) {
+    return [version.isCurrent ? 'Latest' : null, version.sourceRevision, dateLabel(version.revisionDate)].filter(Boolean).join(' · ')
+  }
+  return [version.isCurrent ? 'Latest capture' : 'Earlier capture', version.sourceRevision,
+    new Date(version.capturedUtc).toLocaleString()].filter(Boolean).join(' · ')
+}
+
+export function money(value: number | null, currency: string | null) {
+  if (value == null) return '—'
+  if (currency && /^[A-Z]{3}$/.test(currency)) {
+    return value.toLocaleString('en-US', { style: 'currency', currency, maximumFractionDigits: 8 })
+  }
+  return value.toLocaleString('en-US', { maximumFractionDigits: 8 }) + (currency ? ' ' + currency : '')
+}
+
+export function dateLabel(value: string | null) {
+  if (!value) return '—'
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value)
+  return match ? match[2] + '/' + match[3] + '/' + match[1] : value
+}

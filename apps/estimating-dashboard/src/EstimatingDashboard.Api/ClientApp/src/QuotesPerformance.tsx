@@ -1,7 +1,8 @@
-import { CalendarDays, ChevronDown } from 'lucide-react'
+import { CalendarDays, ChevronDown, CircleCheck, Clock3, FileText } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { currency } from './quoteDashboardFormatting'
 import type { DashboardStats } from './quoteDashboardApi'
+import { calendarDate } from './quoteDashboardPeriods'
 import './quotes-performance.css'
 
 interface Estimator {
@@ -47,7 +48,7 @@ export default function QuotesPerformance({ ownerAccountName, canViewAllQuotes }
 
 function PerformanceView({ canViewAllQuotes }: { canViewAllQuotes: boolean }) {
   const [selection, setSelection] = useState('mine')
-  const [month, setMonth] = useState('')
+  const [month, setMonth] = useState(() => calendarDate(new Date()).slice(0, 7))
   const [revision, setRevision] = useState(0)
   const [estimators, setEstimators] = useState<Estimator[]>([])
   const [result, setResult] = useState<PerformanceResult>()
@@ -161,7 +162,7 @@ function PerformancePeriod({ month, onChange }: { month: string; onChange: (mont
       <span>{label}</span>
       <ChevronDown size={16} aria-hidden="true" />
     </button>
-    {month && <p className="qp-period-description">Quotes with an RFQ due date in this month.</p>}
+    {month && <p className="qp-period-description">By RFQ due month</p>}
     <form className="qp-period-picker" id={picker} hidden={!open} onSubmit={event => {
       event.preventDefault()
       onChange(`${String(Number(draftYear)).padStart(4, '0')}-${draftMonth}`)
@@ -192,30 +193,32 @@ function PerformancePeriod({ month, onChange }: { month: string; onChange: (mont
 }
 
 function PerformanceCharts({ stats }: { stats: DashboardStats }) {
-  const missingTiming = Math.max(0, stats.completedCount - stats.completionSampleSize)
-  const average = missingTiming === 0 ? stats.averageCompletionWorkdays : null
+  const average = stats.averageCompletionWorkdays
   const percentage = stats.onTimeSampleSize > 0 ? stats.onTimePercentage : null
   const timely = Math.max(0, Math.min(100, percentage ?? 0))
   const chartMaximum = Math.max(stats.wonCount, stats.lostCount, 1)
 
   return <>
     <dl className="qp-metrics">
-      <div>
-        <dt>Active quotes</dt>
+      <div className="qp-metric">
+        <dt><FileText size={16} aria-hidden="true" />Active quotes</dt>
         <dd>
           <strong>{stats.activeCount.toLocaleString()}</strong>
           <span className={stats.overdueCount > 0 ? 'qp-overdue' : 'qp-unit'}>{stats.overdueCount.toLocaleString()} overdue</span>
         </dd>
       </div>
-      <div>
-        <dt>Completed quotes</dt>
+      <div className="qp-metric">
+        <dt><CircleCheck size={16} aria-hidden="true" />Completed quotes</dt>
         <dd><strong>{stats.completedCount.toLocaleString()}</strong></dd>
       </div>
-      <div>
-        <dt>Avg. completion</dt>
-        {average === null
-          ? <dd><strong aria-hidden="true">—</strong><span className="qp-unit">{missingTiming > 0 ? 'Incomplete timing data' : 'No timing data'}</span></dd>
-          : <dd><strong>{average.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong><span className="qp-workdays">workdays</span></dd>}
+      <div className="qp-metric">
+        <dt><Clock3 size={16} aria-hidden="true" />Average completion</dt>
+        {average === null ? <dd><strong aria-hidden="true">—</strong><span className="qp-unit">No timing data</span></dd> : <>
+          <dd><strong>{average.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong><span className="qp-unit">workdays</span></dd>
+          {stats.completionSampleSize < stats.completedCount && <dd className="qp-coverage">
+            {stats.completionSampleSize.toLocaleString()} of {stats.completedCount.toLocaleString()} completed quotes measured
+          </dd>}
+        </>}
       </div>
     </dl>
     <div className="qp-charts">
@@ -240,7 +243,7 @@ function PerformanceCharts({ stats }: { stats: DashboardStats }) {
       <section className="qp-card qp-outcomes">
         <h3>Quote outcomes</h3>
         <p className="qp-chart-subtitle">Decided quotes</p>
-        <dl className="qp-bars" style={{ '--qp-count-width': `${chartMaximum.toLocaleString().length + 1}ch` } as CSSProperties}>
+        <dl className="qp-bars" style={{ '--qp-count-width': `${chartMaximum.toLocaleString().length}ch` } as CSSProperties}>
           <Outcome label="Won" count={stats.wonCount} maximum={chartMaximum} />
           <Outcome label="Lost" count={stats.lostCount} maximum={chartMaximum} />
         </dl>
@@ -257,7 +260,8 @@ function Outcome({ label, count, maximum }: { label: 'Won' | 'Lost'; count: numb
   return <div className="qp-outcome" data-series={label.toLowerCase()}>
     <dt>{label}</dt>
     <dd style={{ '--qp-count-share': count / maximum } as CSSProperties}>
-      <span aria-hidden="true" /><strong>{count.toLocaleString()}</strong>
+      <span className="qp-outcome-track" aria-hidden="true"><span /></span>
+      <strong>{count.toLocaleString()}</strong>
     </dd>
   </div>
 }

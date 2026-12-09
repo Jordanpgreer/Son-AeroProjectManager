@@ -54,7 +54,6 @@ public sealed class EstimatingAccessStore(
                 .ToArray();
             var role = RoleFor(granted);
             return role is null
-                || !granted.Contains(EstimatingPermissions.View, StringComparer.OrdinalIgnoreCase)
                 ? null
                 : new EstimatingAccessProfile(
                     record.AppUserId,
@@ -74,8 +73,9 @@ public sealed class EstimatingAccessStore(
         }
     }
 
-    private static string? RoleFor(IReadOnlyCollection<string> permissions)
+    internal static string? RoleFor(IReadOnlyCollection<string> permissions)
     {
+        if (!permissions.Contains(EstimatingPermissions.View, StringComparer.OrdinalIgnoreCase)) return null;
         if (permissions.Contains(EstimatingPermissions.AdministerRates, StringComparer.OrdinalIgnoreCase)
             || permissions.Contains(EstimatingPermissions.AdministerSettings, StringComparer.OrdinalIgnoreCase))
             return EstimatingRoles.Admin;

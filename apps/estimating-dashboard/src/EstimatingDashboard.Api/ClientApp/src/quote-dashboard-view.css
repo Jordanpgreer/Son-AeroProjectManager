@@ -140,7 +140,10 @@ button.qd-filter-chip:hover, button.qd-filter-chip[aria-expanded='true'] {
 .qd-estimate-action:hover { text-decoration: underline; }
 .qd-table .qd-parts { min-width: 135px; max-width: 230px; overflow-wrap: anywhere; color: var(--ink-2); }
 .qd-table .qd-customer { min-width: 150px; max-width: 270px; }
-.qd-table .qd-value, .qd-table thead th:last-child { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.qd-table .qd-value, .qd-table .qd-rfqs, .qd-table .qd-rfq-heading { text-align: right; font-variant-numeric: tabular-nums; }
+.qd-table .qd-value, .qd-table .qd-rfqs { white-space: nowrap; }
+.qd-rfq-counts, .qd-rfq-empty { color: var(--muted); font-size: 13px; }
+.qd-rfq-counts strong { color: var(--ink); font-weight: 700; }
 .qd-status { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .qd-status i { display: block; width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--steel); }
 .qd-status[data-status='Complete'] i { background: var(--ok-700); }

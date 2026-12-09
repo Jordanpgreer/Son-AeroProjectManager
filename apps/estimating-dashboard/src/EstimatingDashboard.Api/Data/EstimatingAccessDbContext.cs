@@ -7,7 +7,9 @@ namespace EstimatingDashboard.Api.Data;
 public sealed class EstimatingAccessDbContext(
     DbContextOptions<EstimatingAccessDbContext> options) : DbContext(options)
 {
+    public DbSet<PastEstimateVersion> PastEstimateVersions => Set<PastEstimateVersion>();
     public DbSet<EstimatingUserRecord> Users => Set<EstimatingUserRecord>();
+    public DbSet<PastEstimateRevisionFile> PastEstimateRevisionFiles => Set<PastEstimateRevisionFile>();
     public DbSet<EstimatingModuleAccessRecord> UserModuleAccess =>
         Set<EstimatingModuleAccessRecord>();
     public DbSet<EstimatingAccessGroupRecord> Groups => Set<EstimatingAccessGroupRecord>();
@@ -29,6 +31,17 @@ public sealed class EstimatingAccessDbContext(
     {
         modelBuilder.ApplyConfiguration(new SonAero.Platform.Diagnostics.ArdaErrorEventConfiguration());
         VendorQuoteModelConfiguration.Configure(modelBuilder);
+        PastEstimateRevisionFile.Configure(modelBuilder);
+        modelBuilder.Entity<PastEstimateVersion>(entity =>
+        {
+            entity.ToTable("PastEstimateVersions");
+            entity.Property(v => v.SourceId).HasMaxLength(100);
+            entity.Property(v => v.Total).HasPrecision(28, 8);
+            entity.Property(v => v.SourceStamp).HasMaxLength(64);
+            entity.HasIndex(v => new { v.SourceId, v.SourceStamp }).IsUnique().HasFilter("[RevisionDate] IS NOT NULL");
+            entity.HasIndex(v => v.SourceId).IsUnique().HasFilter("[IsCurrent] = 1");
+            entity.HasIndex(v => new { v.QuoteNumber, v.IsCurrent });
+        });
         modelBuilder.Entity<EstimatingUserRecord>(entity =>
         {
             entity.ToTable("Users");

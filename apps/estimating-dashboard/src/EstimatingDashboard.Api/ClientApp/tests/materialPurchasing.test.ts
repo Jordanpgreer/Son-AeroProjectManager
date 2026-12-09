@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createMaterialDraft, loadMaterialRequirements, saveMaterialQuantities } from '../src/vendor-quotes/materialPurchasingApi.ts'
-import { canDraftMaterial, materialFollowUpAge, materialGroups, materialQuantityRange } from '../src/vendor-quotes/materialPurchasingModel.ts'
+import { canDraftMaterial, fulcrumItemUrl, materialFollowUpAge, materialGroups, materialQuantityRange } from '../src/vendor-quotes/materialPurchasingModel.ts'
 import { materialQuantityDrafts, materialQuantityOverrides } from '../src/vendor-quotes/materialQuantityModel.ts'
 import type { MaterialRequirement } from '../src/vendor-quotes/materialPurchasingTypes.ts'
 
@@ -11,6 +11,14 @@ const material: MaterialRequirement = {
   vendorId: 'nexeo', vendorName: 'NEXEO PLASTICS, LLC', vendorEmails: ['first@example.com', 'second@example.com'], recentPurchaseOrder: null,
   sources: [{ partNumber: '11488049', parentPartNumber: '11488049', fixedQuantity: 10, perUnitQuantity: 0.005, requiredMinimum: 15, requiredMaximum: 15 }], issues: [],
 }
+
+test('item links use the verified quote tenant and keep the actual item ID in one path segment', () => {
+  const tenant = 'https://tenant.fulcrumpro.us/ui/quotes/quote-id/details'
+  assert.equal(fulcrumItemUrl(tenant, 'item/with?chars'), 'https://tenant.fulcrumpro.us/ui/items/item%2Fwith%3Fchars/production')
+  for (const itemId of [null, undefined, '', ' ', '.', '..']) assert.equal(fulcrumItemUrl(tenant, itemId), null)
+  for (const quoteUrl of [null, '/quotes/1', 'http://tenant.fulcrumpro.us/quote', 'https://user@tenant.fulcrumpro.us/quote'])
+    assert.equal(fulcrumItemUrl(quoteUrl, 'item-id'), null)
+})
 
 test('a downloaded but unsent RFQ remains an email needing sending', () => {
   const unsent = { ...material, requestId: 10, requestStatus: 'Untouched' }

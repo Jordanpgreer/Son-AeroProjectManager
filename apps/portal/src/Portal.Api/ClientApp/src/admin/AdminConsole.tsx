@@ -8,6 +8,7 @@ import { ADMIN_MODULES, ARDA_ACCESS_SECTIONS, PROJECT_TRACKER_SECTIONS, ENGINEER
 import EngineeringStoragePanel from './EngineeringStoragePanel'
 import ErrorTrackerPanel from './ErrorTrackerPanel'
 import EstimatorSettingsPanel from './EstimatorSettingsPanel'
+import PastEstimatesBackupPanel from './PastEstimatesBackupPanel'
 import EstimatingImportAccessPanel from './EstimatingImportAccessPanel'
 import IntegrationCredentialsPanel from './IntegrationCredentialsPanel'
 import ApiCustomizerPanel from './ApiCustomizerPanel'
@@ -344,6 +345,7 @@ export default function AdminConsole({
           {route.module === 'estimating' && !permissionsLoading && !permissionsError && !canManageEstimatingSettings && !canManageEstimatingImportAccess && <NoAccess detail="Your groups do not grant permission to administer Estimating settings or group import access." />}
           {route.module === 'estimating' && !permissionsLoading && !permissionsError && (canManageEstimatingSettings || canManageEstimatingImportAccess) && (
             <div className="estimating-admin-stack">
+              {canManageEstimatingSettings && granted.has('estimating.past-estimates.view') && <PastEstimatesBackupPanel />}
               {canManageEstimatingImportAccess && <EstimatingImportAccessPanel />}
               {canManageEstimatingSettings
                 ? <EstimatorSettingsPanel />

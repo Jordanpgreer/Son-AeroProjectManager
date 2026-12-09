@@ -56,6 +56,7 @@ internal sealed class FulcrumReadFailureException : HttpRequestException
     private static readonly Operation[] Operations =
     [
         new("GET", @"^api/quotes/[^/]+$", "quote details", "GET /api/quotes/{quoteId}"),
+        new("POST", @"^api/quotes/[^/]+/fee-line-items/list$", "quote fees", "POST /api/quotes/{quoteId}/fee-line-items/list"),
         new("POST", @"^api/quotes/[^/]+/part-line-items/list$", "quote lines", "POST /api/quotes/{quoteId}/part-line-items/list"),
         new("GET", @"^api/quotes/[^/]+/part-line-items/[^/]+/make-summary$", "quote planning", "GET /api/quotes/{quoteId}/part-line-items/{lineId}/make-summary"),
         new("POST", @"^api/quotes/[^/]+/part-line-items/[^/]+/routing/[^/]+/operations/list$", "quote routing operations", "POST /api/quotes/{quoteId}/part-line-items/{lineId}/routing/{routingId}/operations/list"),

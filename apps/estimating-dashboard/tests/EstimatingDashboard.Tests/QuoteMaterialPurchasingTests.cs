@@ -39,6 +39,85 @@ public sealed class QuoteMaterialPurchasingTests
     }
 
     [Fact]
+    public async Task Automatic_review_creates_one_untouched_material_thread_reused_by_outlook_draft()
+    {
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        var service = new QuoteMaterialPurchasingService(fixture.Db, fixture.Vendors, new Reader(), new MutableClock());
+        var id = fixture.QuoteId();
+        var editor = VendorQuoteTestFixture.Editor;
+        var preview = await service.ReadAsync(id, editor with { IsPreview = true }, default);
+        Assert.Null(Assert.Single(preview.Materials).RequestId);
+        Assert.Empty(await fixture.Db.Set<VendorQuoteRequest>().ToListAsync());
+        Assert.Equal(403, (await Assert.ThrowsAsync<VendorQuoteException>(() =>
+            service.DiscoverAsync(id, editor with { IsPreview = true }, default))).StatusCode);
+        var review = await service.DiscoverAsync(id, editor, default);
+        var material = Assert.Single(review.Materials);
+        var request = Assert.Single(await fixture.Db.Set<VendorQuoteRequest>().ToListAsync());
+        Assert.Equal(request.Id, material.RequestId);
+        Assert.Equal(VendorQuoteStatuses.Untouched, material.RequestStatus);
+        Assert.Null(material.SentAt);
+        var stored = await fixture.Db.Set<MaterialPurchasingState>().SingleAsync();
+        var discovered = Assert.Single(MaterialDraftTracking.Read(stored));
+        Assert.True(discovered.AutoMatch);
+        Assert.Null(discovered.Token);
+        Assert.Equal(new[] { "cheri@example.test", "mark@example.test" }, discovered.RecipientEmails);
+        Assert.Equal(review.QuantityVersion,
+            (await service.DiscoverAsync(id, editor, default)).QuantityVersion);
+        Assert.Empty(await fixture.Db.Set<VendorQuoteMessage>().ToListAsync());
+
+        await service.DraftAsync(id, "material-1", editor, default);
+        var prepared = Assert.Single(MaterialDraftTracking.Read(stored));
+        Assert.Equal(request.Id, prepared.RequestId);
+        Assert.True(prepared.AutoMatch);
+        Assert.True(MaterialDraftTracking.ValidToken(prepared.Token));
+        Assert.Null(prepared.SentAt);
+        Assert.Single(await fixture.Db.Set<VendorQuoteRequest>().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData("stock-covered")]
+    [InlineData("recent-po")]
+    [InlineData("review-required")]
+    public async Task Automatic_review_leaves_materials_that_do_not_need_a_vendor_rfq_untouched(string status)
+    {
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        var reader = new Reader { Material = MaterialRfqDraftTests.Material with { Status = status } };
+        var service = new QuoteMaterialPurchasingService(fixture.Db, fixture.Vendors, reader, new MutableClock());
+        var review = await service.DiscoverAsync(fixture.QuoteId(), VendorQuoteTestFixture.Editor, default);
+        Assert.Null(Assert.Single(review.Materials).RequestId);
+        Assert.Empty(await fixture.Db.Set<VendorQuoteRequest>().ToListAsync());
+        Assert.Empty(await fixture.Db.Set<MaterialPurchasingState>().ToListAsync());
+    }
+
+    [Fact]
+    public async Task Concurrent_material_discovery_reuses_the_first_request_and_preserves_state()
+    {
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        await using var another = fixture.AnotherContext();
+        var bothInspecting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseProvider = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int inspecting = 0;
+        var reader = new Reader { BeforeReturn = async () =>
+        {
+            if (Interlocked.Increment(ref inspecting) == 2) bothInspecting.SetResult();
+            await releaseProvider.Task;
+        } };
+        var clock = new MutableClock();
+        var first = new QuoteMaterialPurchasingService(fixture.Db, fixture.Vendors, reader, clock);
+        var second = new QuoteMaterialPurchasingService(another, new VendorQuoteService(another, clock), reader, clock);
+        var id = fixture.QuoteId();
+        var editor = VendorQuoteTestFixture.Editor;
+        var results = Task.WhenAll(first.DiscoverAsync(id, editor, default), second.DiscoverAsync(id, editor, default));
+        await bothInspecting.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        releaseProvider.SetResult();
+        var inspected = await results;
+        var request = Assert.Single(await another.Set<VendorQuoteRequest>().AsNoTracking().ToListAsync());
+        Assert.All(inspected, review => Assert.Equal(request.Id, Assert.Single(review.Materials).RequestId));
+        var state = await another.Set<MaterialPurchasingState>().AsNoTracking().SingleAsync();
+        Assert.Equal(request.Id, Assert.Single(MaterialDraftTracking.Read(state)).RequestId);
+    }
+
+    [Fact]
     public async Task Different_material_items_with_same_part_and_vendor_have_separate_threads()
     {
         await using var fixture = await VendorQuoteTestFixture.CreateAsync();
@@ -82,14 +161,16 @@ public sealed class QuoteMaterialPurchasingTests
         public MaterialRequirementDto Material { get; set; } = MaterialRfqDraftTests.Material;
         public MaterialRequirementDto? SecondMaterial { get; set; }
         public IReadOnlyDictionary<string, IReadOnlyList<decimal>>? Overrides { get; private set; }
-        public Task<MaterialRequirementsDto> InspectAsync(int historyId, int quoteNumber, string sourceId, CancellationToken ct, IReadOnlyDictionary<string, IReadOnlyList<decimal>>? quantityOverrides = null)
+        public Func<Task>? BeforeReturn { get; init; }
+        public async Task<MaterialRequirementsDto> InspectAsync(int historyId, int quoteNumber, string sourceId, CancellationToken ct, IReadOnlyDictionary<string, IReadOnlyList<decimal>>? quantityOverrides = null)
         {
             Calls++;
             Overrides = quantityOverrides;
-            return Task.FromResult(new MaterialRequirementsDto(historyId, quoteNumber, VendorQuoteTestFixture.Now,
+            if (BeforeReturn is not null) await BeforeReturn();
+            return new MaterialRequirementsDto(historyId, quoteNumber, VendorQuoteTestFixture.Now,
                 [new("line", "top-item", "11488049", "E", quantityOverrides?.GetValueOrDefault("top-item") ?? [1000],
                     quantityOverrides?.ContainsKey("top-item") == true)],
-                SecondMaterial is null ? [Material] : [Material, SecondMaterial], [], PlanningSource: PurchasingPlanningSources.Fulcrum));
+                SecondMaterial is null ? [Material] : [Material, SecondMaterial], [], PlanningSource: PurchasingPlanningSources.Fulcrum);
         }
     }
 

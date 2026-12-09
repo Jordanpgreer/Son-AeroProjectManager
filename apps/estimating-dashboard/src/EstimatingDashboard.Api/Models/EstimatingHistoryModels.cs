@@ -92,6 +92,7 @@ public sealed class FulcrumQuoteSyncRun
     public string ProviderName { get; set; } = string.Empty;
     public string Status { get; set; } = FulcrumQuoteSyncStatuses.Running;
     public int QuotesReceived { get; set; }
+    public int? FullArchiveSourceCount { get; set; }
     public int NewRecords { get; set; }
     public int UpdatedRecords { get; set; }
     public int UnchangedRecords { get; set; }

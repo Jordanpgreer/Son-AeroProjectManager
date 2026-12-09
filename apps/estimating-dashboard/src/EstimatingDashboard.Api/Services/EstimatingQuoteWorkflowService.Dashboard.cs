@@ -57,7 +57,12 @@ public sealed partial class EstimatingQuoteWorkflowService
             .ThenByDescending(record => record.QuoteNumber).ThenByDescending(record => record.Id).ToList();
         var displayNames = await DisplayNamesAsync(ct);
         var canManageTeam = Has(access, EstimatingPermissions.ManageHistory);
-        var rows = filtered.Skip((selection.Page - 1) * selection.PageSize).Take(selection.PageSize).Select(record =>
+        var canViewQuoteStatus = canViewTeam && Has(access, EstimatingPermissions.QuoteStatusView);
+        bool CanOpenQuoteStatus(EstimatingQuoteHistoryRecord record) => canViewQuoteStatus && (canManageTeam || IsMine(record));
+        var pageRecords = filtered.Skip((selection.Page - 1) * selection.PageSize).Take(selection.PageSize).ToArray();
+        var rfqCounts = await DashboardRfqCountsAsync(pageRecords
+            .Where(record => !record.IsCompleted && CanOpenQuoteStatus(record)).Select(record => record.Id).ToArray(), ct);
+        var rows = pageRecords.Select(record =>
         {
             var mine = IsMine(record);
             var privateWorkflow = mine || canManageTeam;
@@ -68,8 +73,8 @@ public sealed partial class EstimatingQuoteWorkflowService
                 ArdaStatusChangedBy = privateWorkflow ? row.ArdaStatusChangedBy : null,
                 IsOverdue = IsDashboardOverdue(record, today),
                 PartNumbers = parts[record.Id],
-                CanOpenQuoteStatus = privateWorkflow && Has(access, EstimatingPermissions.ViewHistory)
-                    && Has(access, EstimatingPermissions.QuoteStatusView),
+                CanOpenQuoteStatus = CanOpenQuoteStatus(record),
+                VendorRfqsOutstanding = rfqCounts.GetValueOrDefault(record.Id),
                 CanGenerateEstimate = mine && !record.IsCompleted && !access.IsPreview
                     && Has(access, EstimatingPermissions.ManageInputs) && Has(access, EstimatingPermissions.ManageQuotes)
             };
@@ -112,7 +117,8 @@ public sealed partial class EstimatingQuoteWorkflowService
             ? period.Where(record => EstimatingEstimatorIdentity.MatchesUnambiguously(record.EstimatingRep, knownNames, access))
             : period.Where(record => EstimatorSettings.IsEligible(record.EstimatingRep)
                 && (estimatorKey is null || EstimatorSettings.NormalizeKey(record.EstimatingRep) == estimatorKey));
-        var stats = await DashboardStatsAsync(cohort.ToList(), timeProvider.GetLocalNow().Date, ct);
+        var stats = await DashboardStatsAsync(cohort.ToList(), timeProvider.GetLocalNow().Date, ct,
+            requireCompleteTiming: false);
         return new(stats, estimators);
     }
 
@@ -144,11 +150,11 @@ public sealed partial class EstimatingQuoteWorkflowService
         int? Workdays, DateTime? RfqDueDate);
 
     private async Task<EstimatingQuoteDashboardStatsDto> DashboardStatsAsync(
-        IReadOnlyList<DashboardStatsRecord> records, DateTime today, CancellationToken ct)
+        IReadOnlyList<DashboardStatsRecord> records, DateTime today, CancellationToken ct, bool requireCompleteTiming = true)
     {
         var baseStats = await StatsForRecordsAsync(records.Select(record => new WorkflowStatsRecord(
             record.Id, record.EstimatingRep, record.IsCompleted, record.QuoteStatus, record.TotalValue,
-            record.DateToEstimating, record.EstimatingCompletionDate, record.Workdays)).ToList(), ct);
+            record.DateToEstimating, record.EstimatingCompletionDate, record.Workdays)).ToList(), ct, requireCompleteTiming);
         var measured = records.Where(record => record.IsCompleted && ValidOnTimeDates(record, today)).ToList();
         var onTime = measured.Count(record => record.EstimatingCompletionDate!.Value.Date <= record.RfqDueDate!.Value.Date);
         return new(baseStats.AverageCompletionWorkdays, baseStats.CompletionSampleSize, baseStats.WonCount,

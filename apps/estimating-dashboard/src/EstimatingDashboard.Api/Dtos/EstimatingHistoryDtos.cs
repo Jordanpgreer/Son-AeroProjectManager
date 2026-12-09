@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace EstimatingDashboard.Api.Dtos;
 
 public sealed record EstimatingHistoryRowDto(
@@ -158,6 +160,8 @@ public sealed record EstimatingPersonalQuoteDto(
     public IReadOnlyList<string> PartNumbers { get; init; } = [];
     public bool CanOpenQuoteStatus { get; init; }
     public bool CanGenerateEstimate { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public EstimatingVendorRfqsOutstandingDto? VendorRfqsOutstanding { get; init; }
 }
 
 public sealed record EstimatingQuoteWorkflowStatsDto(

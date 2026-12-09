@@ -13,7 +13,8 @@ internal sealed class EnterpriseQuoteSyncService(
     EstimatingHistoryImportService importer,
     IEnumerable<IEstimatingQuoteProvider> providers,
     IEnterpriseProviderSource providerSource,
-    ILogger<EnterpriseQuoteSyncService> logger)
+    ILogger<EnterpriseQuoteSyncService> logger,
+    PastEstimateBackfillQueue? archive = null)
 {
     private static readonly SemaphoreSlim SynchronizationGate = new(1, 1);
 
@@ -170,9 +171,14 @@ internal sealed class EnterpriseQuoteSyncService(
                 batchName,
                 actor,
                 cancellationToken);
+            if (accessScope is null && pull.ArchiveSnapshots is not null)
+                archive?.Publish(pull);
+
             run.Status = FulcrumQuoteSyncStatuses.Completed;
             run.CompletedAt = DateTimeOffset.UtcNow;
             run.QuotesReceived = recordsReceived;
+            if (accessScope is null && pull.ArchiveSnapshots is not null)
+                run.FullArchiveSourceCount = pull.ArchiveSnapshots.Count;
             run.NewRecords = result.NewRecords;
             run.UpdatedRecords = result.UpdatedRecords;
             run.UnchangedRecords = result.UnchangedRecords;

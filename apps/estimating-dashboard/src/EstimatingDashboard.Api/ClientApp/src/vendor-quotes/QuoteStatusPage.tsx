@@ -132,7 +132,14 @@ export default function QuoteStatusPage({ me }: { me: EstimatingMe }) {
     guard(() => { setRevision(value => value + 1); if (selectedId) void changed().catch(reason => setDetailError(reason instanceof Error ? reason.message : 'Quote could not be refreshed.')) })
   }
   function backToQuotes() {
-    guard(() => { setSelectedId(null); setQuoteFilter(null); setPage(1); window.history.replaceState(null, '', '#/quote-status') })
+    guard(() => {
+      if (hasEstimatingPermission(me, estimatingPermissions.quotesView)) {
+        window.location.hash = '/quotes'
+        return
+      }
+      setSelectedId(null); setQuoteFilter(null); setPage(1)
+      window.history.replaceState(null, '', '#/quote-status')
+    })
   }
   function createQuote() {
     if (!canManage || storageError) return

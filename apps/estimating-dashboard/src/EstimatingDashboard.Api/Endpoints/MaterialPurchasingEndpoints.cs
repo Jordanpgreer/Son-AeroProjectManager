@@ -15,6 +15,9 @@ internal static class MaterialPurchasingEndpoints
         group.MapMaterialFollowUpActions();
         group.MapGet("", async (int id, HttpContext ctx, QuoteMaterialPurchasingService service, CancellationToken ct) =>
             Results.Ok(await service.ReadAsync(id, Access(ctx), ct)));
+        group.MapPost("/review", async (int id, HttpContext ctx, QuoteMaterialPurchasingService service, CancellationToken ct) =>
+            Results.Ok(await service.DiscoverAsync(id, Access(ctx), ct)))
+            .RequireAuthorization(EstimatingPolicies.Editor);
         group.MapPut("/quantities", async (int id, HttpContext ctx, SaveMaterialQuantitiesDto dto,
             QuoteMaterialPurchasingService service, CancellationToken ct) =>
             Results.Ok(await service.SaveQuantitiesAsync(id, dto, Access(ctx), ct)))

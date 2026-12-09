@@ -40,6 +40,7 @@ public static class ApplicationModuleRoles
 
 public static class EstimatingPagePermissions
 {
+    public const string PastEstimatesView = "estimating.past-estimates.view";
     public const string QuotesDashboardView = "estimating.quotes.view";
     public const string QuoteStatusView = "estimating.quote-status.view";
     public const string CalculatorView = "estimating.calculator.view";
@@ -98,10 +99,14 @@ public static class ApplicationModuleCatalog
             ?? throw new ArgumentException($"Unknown module key '{moduleKey}'.", nameof(moduleKey));
         if (module.Key == ApplicationModules.QualityAssurance)
             return QualityAssurancePermissions.All;
-        return module.Roles
+        var permissions = module.Roles
             .SelectMany(role => role.Permissions)
             .DistinctBy(permission => permission.Key, StringComparer.OrdinalIgnoreCase)
             .ToList();
+        if (module.Key == ApplicationModules.Estimating)
+            permissions.Add(new PermissionDefinition(EstimatingPagePermissions.PastEstimatesView,
+                "View Past Estimates", "Search archived Fulcrum quotes, prices and saved revisions.", "Pages"));
+        return permissions;
     }
 
     public static string? RoleForPermissions(string moduleKey, IEnumerable<string> permissions)

@@ -1,12 +1,13 @@
+import { ArrowUpRight } from 'lucide-react'
 import { useId, type Ref } from 'react'
 import MaterialQuantityEditor from './MaterialQuantityEditor'
-import { materialQuantity } from './materialPurchasingModel'
+import { fulcrumItemUrl, materialQuantity } from './materialPurchasingModel'
 import type { MaterialRequirements } from './materialPurchasingTypes'
 import type { QuoteItemReference } from './types'
 import './quoted-parts.css'
 
-export default function QuotedPartsTable({ data, fallbackParts, canEdit, disabled, loading, resetToken, onDirty, onChanged, editButtonRef }: {
-  data: MaterialRequirements | null; fallbackParts: QuoteItemReference[]
+export default function QuotedPartsTable({ data, fallbackParts, fulcrumQuoteUrl, canEdit, disabled, loading, resetToken, onDirty, onChanged, editButtonRef }: {
+  data: MaterialRequirements | null; fallbackParts: QuoteItemReference[]; fulcrumQuoteUrl: string | null
   canEdit: boolean; disabled: boolean; loading: boolean; resetToken: number
   onDirty: (dirty: boolean) => void; onChanged: (data: MaterialRequirements) => void
   editButtonRef?: Ref<HTMLButtonElement>
@@ -16,6 +17,7 @@ export default function QuotedPartsTable({ data, fallbackParts, canEdit, disable
   const rows = data ? data.parts.map((part, index) => ({
     key: `${part.lineId}-${index}`,
     partNumber: part.partNumber,
+    itemUrl: fulcrumItemUrl(fulcrumQuoteUrl, part.itemId),
     revision: part.revision,
     quantities: part.quantities.length ? part.quantities.map(materialQuantity).join(' / ') : 'Unknown',
     quantitySource: part.quantitiesOverridden ? 'Confirmed in Arda' : null,
@@ -23,6 +25,7 @@ export default function QuotedPartsTable({ data, fallbackParts, canEdit, disable
   })) : fallbackParts.map((part, index) => ({
     key: `${part.itemId}-${part.lineNumber ?? index}`,
     partNumber: part.partNumber,
+    itemUrl: fulcrumItemUrl(fulcrumQuoteUrl, part.itemId),
     revision: part.revision,
     quantities: materialQuantity(part.quantity),
     quantitySource: part.quantity === null ? null : 'Quote line quantity',
@@ -31,7 +34,10 @@ export default function QuotedPartsTable({ data, fallbackParts, canEdit, disable
   const table = rows.length ? <table className="qs-quoted-parts-table" aria-labelledby={titleId}>
     <thead><tr><th scope="col">Part number</th><th scope="col">Revision</th><th scope="col">Quoted quantities</th></tr></thead>
     <tbody>{rows.map(part => <tr key={part.key}>
-      <th scope="row">{part.partNumber}{part.planningNote && <small>{part.planningNote}</small>}</th>
+      <th scope="row">{part.itemUrl
+        ? <a className="qs-quoted-part-link" href={part.itemUrl} target="_blank" rel="noopener noreferrer"
+          aria-label={`Open ${part.partNumber} in Fulcrum in a new tab`}>{part.partNumber}<ArrowUpRight size={13} aria-hidden="true" /></a>
+        : part.partNumber}{part.planningNote && <small>{part.planningNote}</small>}</th>
       <td>{part.revision || '—'}</td>
       <td>{part.quantities}{part.quantitySource && <small>{part.quantitySource}</small>}</td>
     </tr>)}</tbody>

@@ -44,6 +44,8 @@ The stacked summary in Request Details shows the number of buy items awaiting a 
 
 The Material purchasing section checks the selected quote's current Fulcrum part lines, quote-specific planning, **Available** inventory, and item purchase history. It uses the item production BOM when the quote has no routing snapshot. **Refresh** rechecks those values for the selected quote.
 
+Opening or refreshing an editable quote automatically adds confirmed material and outside-processing RFQ needs to **Outside Processing and Materials**. A later draft uses the same tracker entry. The entry can hold mail before a draft is prepared. For Outlook mail associated with the quote, Arda looks for the exact material part and a matching vendor address. It uses the vendor address for an OP when only one request fits. Existing tracked conversations take precedence. Ambiguous mail stays in the quote's Activity Ledger for assignment.
+
 If alternative quote lines for the same part disagree on a material requirement, the material appears once under review. Verify the planning in Fulcrum before creating its vendor draft.
 
 When a quoted part's Fulcrum routing operations list is successfully read and empty, its part row shows **Planning in Industrios**. An unavailable or failed operations read does not count as empty planning. When a material has confirmed zero Available inventory and Fulcrum returns a complete, empty 60-month Ordered/Paid purchase history, **Material review details** shows **Material History in Industrios** with the 60-month limit.

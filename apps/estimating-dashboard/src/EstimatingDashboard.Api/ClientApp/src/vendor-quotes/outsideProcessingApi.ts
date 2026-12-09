@@ -30,6 +30,7 @@ export interface OutsideProcessingRequirements {
   warnings: string[]
   quantityWarnings?: string[] | null
   planningSource?: PlanningSource
+  purchasingVersion?: number
 }
 
 async function request(path: string, init?: RequestInit): Promise<Response> {
@@ -46,6 +47,10 @@ async function request(path: string, init?: RequestInit): Promise<Response> {
 
 export async function loadOutsideProcessing(id: number, signal?: AbortSignal): Promise<OutsideProcessingRequirements> {
   return (await request(`/${id}/outside-processing`, { signal })).json()
+}
+
+export async function discoverOutsideProcessing(id: number, signal?: AbortSignal): Promise<OutsideProcessingRequirements> {
+  return (await request(`/${id}/outside-processing/review`, { method: 'POST', signal })).json()
 }
 
 export async function createOutsideProcessingDraft(id: number, key: string): Promise<Blob> {

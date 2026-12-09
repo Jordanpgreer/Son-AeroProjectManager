@@ -31,6 +31,11 @@ public sealed class EstimatingHistorySchemaInitializer(EstimatingAccessDbContext
             await db.Database.ExecuteSqlRawAsync(OperationMappingsSqlServerSchema, cancellationToken);
         }
 
+        if (db.Database.IsRelational())
+        {
+            await PastEstimateSchema.InitializeAsync(db, cancellationToken);
+            await PastEstimateRevisionFileSchema.InitializeAsync(db, cancellationToken);
+        }
         await SeedOperationMappingsAsync(cancellationToken);
     }
 
@@ -221,6 +226,7 @@ public sealed class EstimatingHistorySchemaInitializer(EstimatingAccessDbContext
             "StartedAt" TEXT NOT NULL,
             "CompletedAt" TEXT NULL,
             "ProviderName" TEXT NOT NULL DEFAULT 'Fulcrum',
+            "FullArchiveSourceCount" INTEGER NULL,
             "Status" TEXT NOT NULL,
             "QuotesReceived" INTEGER NOT NULL,
             "NewRecords" INTEGER NOT NULL,
@@ -405,6 +411,7 @@ public sealed class EstimatingHistorySchemaInitializer(EstimatingAccessDbContext
                 [StartedAt] datetimeoffset NOT NULL,
                 [CompletedAt] datetimeoffset NULL,
                 [ProviderName] nvarchar(40) NOT NULL CONSTRAINT [DF_FulcrumQuoteSyncRuns_ProviderName] DEFAULT 'Fulcrum',
+                [FullArchiveSourceCount] int NULL,
                 [Status] nvarchar(24) NOT NULL,
                 [QuotesReceived] int NOT NULL,
                 [NewRecords] int NOT NULL,
@@ -418,6 +425,8 @@ public sealed class EstimatingHistorySchemaInitializer(EstimatingAccessDbContext
 
         IF COL_LENGTH(N'FulcrumQuoteSyncRuns', N'ProviderName') IS NULL
             ALTER TABLE [FulcrumQuoteSyncRuns] ADD [ProviderName] nvarchar(40) NOT NULL CONSTRAINT [DF_FulcrumQuoteSyncRuns_ProviderName_Existing] DEFAULT 'Fulcrum';
+        IF COL_LENGTH(N'FulcrumQuoteSyncRuns', N'FullArchiveSourceCount') IS NULL
+            ALTER TABLE [FulcrumQuoteSyncRuns] ADD [FullArchiveSourceCount] int NULL;
 
         IF COL_LENGTH(N'EstimatingQuoteHistory', N'CustomerContact') IS NULL
             ALTER TABLE [EstimatingQuoteHistory] ADD [CustomerContact] nvarchar(240) NULL;
@@ -592,21 +601,22 @@ public sealed class EstimatingHistorySchemaInitializer(EstimatingAccessDbContext
 
         try
         {
-            var hasProviderName = false;
+            var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             await using (var command = connection.CreateCommand())
             {
                 command.CommandText = "PRAGMA table_info(\"FulcrumQuoteSyncRuns\")";
                 await using var reader = await command.ExecuteReaderAsync(cancellationToken);
                 while (await reader.ReadAsync(cancellationToken))
-                    hasProviderName |= string.Equals(
-                        reader.GetString(reader.GetOrdinal("name")),
-                        "ProviderName",
-                        StringComparison.OrdinalIgnoreCase);
+                    columns.Add(reader.GetString(reader.GetOrdinal("name")));
             }
 
-            if (!hasProviderName)
+            if (!columns.Contains("ProviderName"))
                 await db.Database.ExecuteSqlRawAsync(
                     "ALTER TABLE \"FulcrumQuoteSyncRuns\" ADD COLUMN \"ProviderName\" TEXT NOT NULL DEFAULT 'Fulcrum'",
+                    cancellationToken);
+            if (!columns.Contains("FullArchiveSourceCount"))
+                await db.Database.ExecuteSqlRawAsync(
+                    "ALTER TABLE \"FulcrumQuoteSyncRuns\" ADD COLUMN \"FullArchiveSourceCount\" INTEGER NULL",
                     cancellationToken);
         }
         finally

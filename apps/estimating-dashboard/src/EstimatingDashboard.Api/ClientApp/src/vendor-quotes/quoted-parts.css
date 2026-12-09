@@ -9,6 +9,9 @@
 .qs-quoted-parts-table thead th:last-child { border-top-right-radius: 5px; }
 .qs-quoted-parts-table tbody th,.qs-quoted-parts-table tbody td { border-bottom: 1px solid var(--line); vertical-align: top; }
 .qs-quoted-parts-table tbody th { color: var(--ink); font-weight: 700; }
+.qs-quoted-parts-table .qs-quoted-part-link { color: var(--steel-700); text-decoration: underline; text-underline-offset: 3px; }
+.qs-quoted-part-link svg { display: inline-block; margin-inline-start: 4px; vertical-align: -2px; }
+.qs-quoted-part-link:focus-visible { outline: 2px solid var(--steel); outline-offset: 3px; border-radius: 2px; }
 .qs-quoted-parts-table tbody td { color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .qs-quoted-parts-table small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; font-weight: 400; }
 .qs-quoted-parts-empty { margin: 0; padding: 8px 0; color: var(--muted); font-size: 13px; }
