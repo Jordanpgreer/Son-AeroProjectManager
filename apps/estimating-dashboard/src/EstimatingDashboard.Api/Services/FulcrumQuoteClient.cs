@@ -178,7 +178,8 @@ internal sealed record FulcrumQuoteDto(
     JsonElement CurrencyInfo = default,
     JsonElement BillingAddress = default,
     JsonElement ShippingAddresses = default,
-    JsonElement PaymentTerms = default);
+    JsonElement PaymentTerms = default,
+    DateTimeOffset? CreatedUtc = null);
 
 internal sealed record FulcrumExternalReferenceDto(
     string? Type,
@@ -196,7 +197,9 @@ internal sealed record FulcrumQuoteReportDto(
     DateTimeOffset? ClosedDate = null,
     DateTimeOffset? ExpirationDate = null,
     string? PublicNote = null,
-    decimal? Discount = null);
+    decimal? Discount = null,
+    string? Priority = null,
+    DateTimeOffset? CreatedUtc = null);
 
 internal sealed record FulcrumQuoteReportPageDto(
     IReadOnlyList<FulcrumQuoteReportDto> Data,

@@ -450,7 +450,7 @@ export default function App() {
             )}
             {page === 'past-estimates' && canViewPastEstimates && (
               <Suspense fallback={<div className="qd-empty" role="status">Loading past estimates…</div>}>
-                <PastEstimatesPage key={me.accountName} canUpload={hasEstimatingPermission(me, estimatingPermissions.administerSettings) && !me.isPreview} />
+                <PastEstimatesPage key={me.accountName} accountKey={me.accountName} canUpload={hasEstimatingPermission(me, estimatingPermissions.administerSettings) && !me.isPreview} />
               </Suspense>
             )}
             {page === 'quote-status' && canViewQuoteStatus && (

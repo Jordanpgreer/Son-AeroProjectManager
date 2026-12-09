@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace EstimatingDashboard.Api.Models;
 
 public sealed class PastEstimateVersion
@@ -32,8 +34,10 @@ public sealed record PastEstimateDocument(
     DateTime? DueDate, decimal? Total, string? Currency, string? TotalCurrency, string? Contact,
     string? CustomerNotes, DateTime? QuotedDate, DateTime? ClosedDate, DateTime? ExpirationDate,
     string? Revision, IReadOnlyList<PastEstimatePart> Parts, IReadOnlyList<PastEstimateFee> Fees,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    PastEstimatePresentation? Presentation = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PastEstimatePresentation? Presentation = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Priority = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? CreatedUtc = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTimeOffset? ModifiedUtc = null);
 
 public sealed record PastEstimatePresentation(string? SellerName = null, string? SellerAddress = null,
     string? SellerEmail = null, string? SellerPhone = null, string? CustomerEmail = null, string? CustomerPhone = null,

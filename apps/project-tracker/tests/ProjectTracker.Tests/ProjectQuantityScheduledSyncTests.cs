@@ -140,7 +140,11 @@ public sealed class ProjectQuantityScheduledSyncTests
         await fixture.Db.SaveChangesAsync();
 
         var scheduler = fixture.Services.GetRequiredService<ProjectQuantityScheduledSyncService>();
-        await scheduler.RunAsync(default);
+        var result = await scheduler.RunAsync(default);
+        Assert.Equal(1, result.UpdatedProjects);
+        Assert.Equal(1, result.FailedProjects);
+        Assert.False(result.IsComplete);
+        Assert.False(result.Paused);
         fixture.Db.ChangeTracker.Clear();
         Assert.Equal(new[] { "FAIL", "VALID" }, fixture.Provider.Pulled);
         Assert.Equal(10, (await fixture.Db.Projects.SingleAsync(row => row.Id == valid.Id)).RequiredQuantity);
@@ -159,7 +163,10 @@ public sealed class ProjectQuantityScheduledSyncTests
         fixture.Provider.FailureStatus = (HttpStatusCode)status;
         fixture.Db.Projects.AddRange(ActiveProject("FAIL"), ActiveProject("VALID"));
         await fixture.Db.SaveChangesAsync();
-        await fixture.Services.GetRequiredService<ProjectQuantityScheduledSyncService>().RunAsync(default);
+        var result = await fixture.Services.GetRequiredService<ProjectQuantityScheduledSyncService>().RunAsync(default);
+        Assert.False(result.IsComplete);
+        Assert.True(result.Paused);
+        Assert.Equal(1, result.FailedProjects);
         Assert.Equal(new[] { "FAIL" }, fixture.Provider.Pulled);
     }
 
@@ -171,8 +178,20 @@ public sealed class ProjectQuantityScheduledSyncTests
         await using var fixture = await Fixture.CreateAsync(provider, token);
         fixture.Db.Projects.Add(ActiveProject("VALID"));
         await fixture.Db.SaveChangesAsync();
-        await fixture.Services.GetRequiredService<ProjectQuantityScheduledSyncService>().RunAsync(default);
+        var result = await fixture.Services.GetRequiredService<ProjectQuantityScheduledSyncService>().RunAsync(default);
+        Assert.False(result.IsComplete);
+        Assert.True(result.Paused);
         Assert.Empty(fixture.Provider.Pulled);
+    }
+
+    [Fact]
+    public async Task Successful_empty_project_run_is_distinct_from_a_failed_or_paused_run()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var result = await fixture.Services.GetRequiredService<ProjectQuantityScheduledSyncService>().RunAsync(default);
+        Assert.True(result.IsComplete);
+        Assert.Equal(0, result.UpdatedProjects);
+        Assert.Equal(0, result.FailedProjects);
     }
 
     private static Project ActiveProject(string part) => new()

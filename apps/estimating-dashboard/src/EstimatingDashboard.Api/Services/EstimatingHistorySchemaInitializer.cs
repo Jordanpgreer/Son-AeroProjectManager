@@ -35,6 +35,7 @@ public sealed class EstimatingHistorySchemaInitializer(EstimatingAccessDbContext
         {
             await PastEstimateSchema.InitializeAsync(db, cancellationToken);
             await PastEstimateRevisionFileSchema.InitializeAsync(db, cancellationToken);
+            await PastEstimateProgressSchema.InitializeAsync(db, cancellationToken);
         }
         await SeedOperationMappingsAsync(cancellationToken);
     }

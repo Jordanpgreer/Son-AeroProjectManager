@@ -12,17 +12,17 @@ public sealed class ProjectQuantityScheduledSyncService(
     IServiceScopeFactory scopeFactory,
     ILogger<ProjectQuantityScheduledSyncService> logger)
 {
-    public async Task RunAsync(CancellationToken cancellationToken)
+    public async Task<ProjectQuantitySyncResult> RunAsync(CancellationToken cancellationToken)
     {
         List<int> projectIds;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
             var providerSource = scope.ServiceProvider.GetRequiredService<IEnterpriseProviderSource>();
             if (!string.Equals(await providerSource.GetActiveProviderAsync(cancellationToken),
-                EnterpriseProviderNames.Fulcrum, StringComparison.OrdinalIgnoreCase)) return;
+                EnterpriseProviderNames.Fulcrum, StringComparison.OrdinalIgnoreCase)) return new(0, 0, true);
             var credentials = scope.ServiceProvider.GetRequiredService<IProjectTrackerIntegrationCredentialReader>();
             if (string.IsNullOrWhiteSpace(await credentials.GetSecretAsync(
-                IntegrationCredentialNames.FulcrumPublicApi, cancellationToken))) return;
+                IntegrationCredentialNames.FulcrumPublicApi, cancellationToken))) return new(0, 0, true);
             var db = scope.ServiceProvider.GetRequiredService<ProjectTrackerDbContext>();
             projectIds = await db.Projects.AsNoTracking()
                 .Where(project => project.Status != ProjectStatus.Complete
@@ -32,6 +32,8 @@ public sealed class ProjectQuantityScheduledSyncService(
         }
 
         var synced = 0;
+        var failed = 0;
+        var paused = false;
         foreach (var projectId in projectIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -41,7 +43,11 @@ public sealed class ProjectQuantityScheduledSyncService(
             {
                 var providerSource = scope.ServiceProvider.GetRequiredService<IEnterpriseProviderSource>();
                 if (!string.Equals(await providerSource.GetActiveProviderAsync(cancellationToken),
-                    EnterpriseProviderNames.Fulcrum, StringComparison.OrdinalIgnoreCase)) break;
+                    EnterpriseProviderNames.Fulcrum, StringComparison.OrdinalIgnoreCase))
+                {
+                    paused = true;
+                    break;
+                }
                 var db = scope.ServiceProvider.GetRequiredService<ProjectTrackerDbContext>();
                 var project = await db.Projects.Include(candidate => candidate.Tasks)
                     .ThenInclude(task => task.OvertimeDays)
@@ -66,18 +72,28 @@ public sealed class ProjectQuantityScheduledSyncService(
                 HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden
                 or HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable)
             {
+                failed++;
+                paused = true;
                 logger.LogWarning(exception, "Scheduled ERP synchronization paused after a connection or authorization failure; remaining projects will retry next cycle.");
                 break;
             }
             catch (DbUpdateConcurrencyException)
             {
+                failed++;
                 logger.LogInformation("Project {ProjectId} changed during scheduled ERP synchronization; retrying next cycle.", projectId);
             }
             catch (Exception exception)
             {
+                failed++;
                 logger.LogWarning(exception, "Scheduled ERP synchronization failed for project {ProjectId}; other projects will continue.", projectId);
             }
         }
         logger.LogInformation("Scheduled ERP synchronization updated {Synced} of {Eligible} eligible projects.", synced, projectIds.Count);
+        return new(synced, failed, paused);
     }
+}
+
+public sealed record ProjectQuantitySyncResult(int UpdatedProjects, int FailedProjects, bool Paused)
+{
+    public bool IsComplete => FailedProjects == 0 && !Paused;
 }

@@ -345,7 +345,7 @@ export default function AdminConsole({
           {route.module === 'estimating' && !permissionsLoading && !permissionsError && !canManageEstimatingSettings && !canManageEstimatingImportAccess && <NoAccess detail="Your groups do not grant permission to administer Estimating settings or group import access." />}
           {route.module === 'estimating' && !permissionsLoading && !permissionsError && (canManageEstimatingSettings || canManageEstimatingImportAccess) && (
             <div className="estimating-admin-stack">
-              {canManageEstimatingSettings && granted.has('estimating.past-estimates.view') && <PastEstimatesBackupPanel />}
+              {canManageEstimatingSettings && granted.has('estimating.past-estimates.view') && <PastEstimatesBackupPanel key={currentAccountName} accountKey={currentAccountName ?? ''} />}
               {canManageEstimatingImportAccess && <EstimatingImportAccessPanel />}
               {canManageEstimatingSettings
                 ? <EstimatorSettingsPanel />
@@ -357,7 +357,7 @@ export default function AdminConsole({
           {route.module === 'benny' && !permissionsLoading && !permissionsError && !canAdministerBenny && <NoAccess detail="Benny administration requires the Arda Administrators group and the Manage Permission Groups permission." />}
           {route.module === 'benny' && !permissionsLoading && !permissionsError && canAdministerBenny && <BennySettingsPanel />}
           {route.module === 'integrations' && currentPortalRole !== 'Admin' && <NoAccess detail="API key management requires the Arda Administrator role." />}
-          {route.module === 'integrations' && currentPortalRole === 'Admin' && <IntegrationCredentialsPanel />}
+          {route.module === 'integrations' && currentPortalRole === 'Admin' && <IntegrationCredentialsPanel key={currentAccountName} accountKey={currentAccountName ?? ''} />}
           {route.module === 'api-customizer' && currentPortalRole !== 'Admin' && <NoAccess detail="API Customizer is available only to Arda administrators." />}
           {route.module === 'api-customizer' && currentPortalRole === 'Admin' && <ApiCustomizerPanel />}
         </div>

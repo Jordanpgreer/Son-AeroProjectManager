@@ -13,6 +13,7 @@ using SonAero.Platform.Integrations;
 
 namespace EstimatingDashboard.Tests;
 
+[Collection("Enterprise quote synchronization")]
 public sealed class FulcrumQuoteSyncTests
 {
     [Theory]

@@ -1,0 +1,103 @@
+.pe-pricing {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--pe-paper, var(--surface));
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+}
+.pe-pricing h3 {
+  margin: 0;
+  padding: 11px 16px;
+  background: var(--pe-section-head, var(--surface-2));
+  font-size: 18px;
+  line-height: 1.4;
+}
+
+.pe-pricing-scroll { max-width: 100%; padding: 8px 10px 0; overflow-x: auto; }
+.pe-pricing-scroll:focus-visible { outline: 2px solid var(--steel); outline-offset: -2px; }
+.pe-pricing table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.4; }
+.pe-pricing-ledger { min-width: 26rem; }
+.pe-pricing :is(th, td) {
+  padding: 10px 7px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.pe-pricing thead th {
+  padding-block: 6px;
+  color: var(--ink-2);
+  background: var(--pe-table-head, var(--surface-2));
+  white-space: nowrap;
+  font-weight: 600;
+  font-size: 13px;
+}
+.pe-pricing .pe-pricing-index {
+  width: 1%;
+  font-weight: 600;
+  text-align: center;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.pe-pricing .pe-pricing-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.pe-pricing-ledger > thead > tr > .pe-pricing-num { width: 1%; }
+.pe-pricing .pe-pricing-name { font-weight: 650; }
+.pe-pricing .pe-pricing-fee { font-weight: 450; }
+.pe-pricing-name p, .pe-pricing-fee p, .pe-part-description {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-2);
+  white-space: pre-line;
+}
+.pe-part-description summary { display: flex; align-items: baseline; gap: 4px; list-style: none; cursor: pointer; }
+.pe-part-description summary::-webkit-details-marker { display: none; }
+.pe-part-description:not([open]) summary span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pe-part-description summary svg { flex: none; color: var(--steel-700); }
+.pe-part-description[open] summary svg,
+.pe-pricing button[aria-expanded='true'] svg { transform: rotate(90deg); }
+.pe-pricing small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.pe-pricing-toggle, .pe-pricing-fee-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  margin: 0;
+  padding: 0;
+  color: var(--steel-700);
+  background: transparent;
+  border: 0;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.pe-pricing-toggle:hover, .pe-pricing-fee-toggle:hover { text-decoration: underline; }
+.pe-pricing-tiers > td { padding: 0 10px 12px 28px; }
+.pe-pricing-tiers table { font-size: 13px; }
+.pe-pricing-tiers caption { padding: 4px 0 8px; font-weight: 600; text-align: left; }
+.pe-pricing-tiers :is(td, th) { padding: 5px 8px; }
+.pe-pricing-tiers tbody th { font-weight: 450; }
+.pe-pricing-hidden { display: inline-flex; gap: 5px; align-items: center; }
+.pe-pricing td.pe-pricing-fee-heading { padding: 5px 6px; color: var(--ink-2); font-size: 13px; }
+.pe-pricing-fee-toggle { color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.pe-pricing-fee-heading small { display: inline; margin-left: 8px; }
+.pe-pricing-empty { color: var(--muted); }
+.pe-pricing-totals { margin: 0; font-variant-numeric: tabular-nums; }
+.pe-pricing-totals div { display: flex; align-items: baseline; justify-content: end; gap: 24px; padding: 8px 17px; }
+.pe-pricing-totals dt { color: var(--ink-2); font-size: 14px; }
+.pe-pricing-totals dd { min-width: 7.5ch; margin: 0; text-align: right; }
+.pe-pricing-totals div:last-child { padding-block: 10px; background: var(--pe-total-band, var(--surface-3)); }
+.pe-pricing-totals div:last-child dt { color: var(--ink); text-transform: uppercase; font-weight: 650; }
+.pe-pricing-totals div:last-child dd { font-size: 19px; font-weight: 700; }
+
+@media (max-width: 640px) {
+  .pe-pricing-scroll { padding-inline: 6px; }
+  .pe-pricing :is(th, td) { padding-inline: 5px; }
+}

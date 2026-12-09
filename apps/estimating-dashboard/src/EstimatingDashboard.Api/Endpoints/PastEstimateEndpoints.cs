@@ -1,6 +1,8 @@
 using EstimatingDashboard.Api.Auth;
 using EstimatingDashboard.Api.Data;
 using EstimatingDashboard.Api.Services;
+using Microsoft.Extensions.Options;
+using SonAero.Platform.Integrations;
 
 namespace EstimatingDashboard.Api.Endpoints;
 
@@ -9,6 +11,13 @@ public static class PastEstimateEndpoints
     public static RouteGroupBuilder MapPastEstimateEndpoints(this RouteGroupBuilder api)
     {
         var archive = api.MapGroup("/past-estimates");
+        archive.MapGet("/progress", async (EstimatingAccessDbContext db,
+            [Microsoft.AspNetCore.Mvc.FromServices] IOptions<UniversalFulcrumSyncOptions> options,
+            [Microsoft.AspNetCore.Mvc.FromServices] TimeProvider clock, HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            return Results.Ok(await PastEstimateProgressQueries.ReadAsync(db, options.Value, clock, ct));
+        }).RequireAuthorization(EstimatingPolicies.ViewSyncProgress);
         archive.MapGet("", async (EstimatingAccessDbContext db, string? search, string? outcome,
             string? customer, string? estimator, string? salesPerson, DateTime? dueFrom, DateTime? dueTo,
             int? page, int? pageSize, CancellationToken ct) =>

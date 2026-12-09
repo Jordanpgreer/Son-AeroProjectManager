@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 
-export function useArchiveRequest<T>(url: string | null, delay = 0) {
+export function useArchiveRequest<T>(url: string | null, delay = 0, refreshToken = 0) {
   const [result, setResult] = useState<{ url: string; data?: T; error?: string } | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -24,7 +24,7 @@ export function useArchiveRequest<T>(url: string | null, delay = 0) {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [url, delay, attempt])
+  }, [url, delay, attempt, refreshToken])
   function retry() {
     setResult(null)
     setAttempt(current => current + 1)

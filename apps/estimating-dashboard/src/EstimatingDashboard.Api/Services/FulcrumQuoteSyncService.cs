@@ -14,9 +14,13 @@ internal sealed class EnterpriseQuoteSyncService(
     IEnumerable<IEstimatingQuoteProvider> providers,
     IEnterpriseProviderSource providerSource,
     ILogger<EnterpriseQuoteSyncService> logger,
-    PastEstimateBackfillQueue? archive = null)
+    PastEstimateBackfillQueue? archive = null,
+    PastEstimateProgressTracker? progress = null,
+    TimeProvider? timeProvider = null,
+    FulcrumSyncActivityTracker? activity = null)
 {
     private static readonly SemaphoreSlim SynchronizationGate = new(1, 1);
+    private TimeProvider Clock => timeProvider ?? TimeProvider.System;
 
     public async Task RunScheduledAsync(
         DateTimeOffset scheduledForUtc,
@@ -33,13 +37,16 @@ internal sealed class EnterpriseQuoteSyncService(
         try
         {
             var provider = await ResolveProviderAsync(cancellationToken);
-            await RunAsync(
+            async Task<EnterpriseQuoteSyncResult> Pull(CancellationToken ct) => await RunAsync(
                 provider,
                 scheduledForUtc,
                 $"{provider.ProviderName.ToUpperInvariant()}_API_SCHEDULE",
                 $"{provider.ProviderName} API sync {scheduledForUtc:yyyy-MM-dd HHmm} UTC",
                 null,
-                cancellationToken);
+                ct, "scheduled") ?? throw new EnterpriseQuoteSyncAlreadyRunningException();
+            if (activity is not null && provider.ProviderName == EnterpriseProviderNames.Fulcrum)
+                await activity.TrackAsync("estimating-quotes", "scheduled", Pull, cancellationToken);
+            else await Pull(cancellationToken);
         }
         finally
         {
@@ -56,17 +63,19 @@ internal sealed class EnterpriseQuoteSyncService(
 
         try
         {
-            var requestedAt = DateTimeOffset.UtcNow;
+            var requestedAt = Clock.GetUtcNow();
             var provider = await ResolveProviderAsync(cancellationToken);
-            var result = await RunAsync(
+            async Task<EnterpriseQuoteSyncResult> Pull(CancellationToken ct) => await RunAsync(
                 provider,
                 requestedAt,
                 string.IsNullOrWhiteSpace(actor) ? "UNKNOWN_ADMIN" : actor.Trim(),
                 $"{provider.ProviderName} API manual sync {requestedAt:yyyy-MM-dd HHmmss} UTC",
                 null,
-                cancellationToken);
-            return result ?? throw new InvalidOperationException(
-                "The manual sync could not be claimed because an identical sync run already exists.");
+                ct) ?? throw new EnterpriseQuoteSyncAlreadyRunningException();
+            var result = activity is not null && provider.ProviderName == EnterpriseProviderNames.Fulcrum
+                ? await activity.TrackAsync("estimating-quotes", "manual", Pull, cancellationToken)
+                : await Pull(cancellationToken);
+            return result;
         }
         finally
         {
@@ -83,7 +92,7 @@ internal sealed class EnterpriseQuoteSyncService(
 
         try
         {
-            var requestedAt = DateTimeOffset.UtcNow;
+            var requestedAt = Clock.GetUtcNow();
             var provider = await ResolveProviderAsync(cancellationToken);
             var result = await RunAsync(
                 provider,
@@ -117,14 +126,14 @@ internal sealed class EnterpriseQuoteSyncService(
         string actor,
         string batchName,
         EstimatingAccessProfile? accessScope,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string trigger = "manual")
     {
         scheduledForUtc = scheduledForUtc.ToUniversalTime();
         var run = new FulcrumQuoteSyncRun
         {
             Id = Guid.NewGuid(),
             ScheduledForUtc = scheduledForUtc,
-            StartedAt = DateTimeOffset.UtcNow,
+            StartedAt = Clock.GetUtcNow(),
             ProviderName = provider.ProviderName,
             Status = FulcrumQuoteSyncStatuses.Running
         };
@@ -148,8 +157,10 @@ internal sealed class EnterpriseQuoteSyncService(
             throw;
         }
 
+        var trackArchive = accessScope is null && provider.ProviderName == EnterpriseProviderNames.Fulcrum && progress is not null;
         try
         {
+            if (trackArchive) await progress!.BeginAsync(run.Id, trigger, cancellationToken);
             var pull = await provider.PullAsync(cancellationToken);
             foreach (var warning in pull.Warnings.Take(25))
                 logger.LogWarning("{Provider} quote sync mapping warning: {Warning}", provider.ProviderName, warning);
@@ -171,11 +182,8 @@ internal sealed class EnterpriseQuoteSyncService(
                 batchName,
                 actor,
                 cancellationToken);
-            if (accessScope is null && pull.ArchiveSnapshots is not null)
-                archive?.Publish(pull);
-
             run.Status = FulcrumQuoteSyncStatuses.Completed;
-            run.CompletedAt = DateTimeOffset.UtcNow;
+            run.CompletedAt = Clock.GetUtcNow();
             run.QuotesReceived = recordsReceived;
             if (accessScope is null && pull.ArchiveSnapshots is not null)
                 run.FullArchiveSourceCount = pull.ArchiveSnapshots.Count;
@@ -183,6 +191,16 @@ internal sealed class EnterpriseQuoteSyncService(
             run.UpdatedRecords = result.UpdatedRecords;
             run.UnchangedRecords = result.UnchangedRecords;
             await db.SaveChangesAsync(cancellationToken);
+            if (trackArchive)
+            {
+                if (pull.ArchiveSnapshots is not null && archive is not null)
+                {
+                    await progress!.QueueAsync(run.Id, pull.ArchiveSnapshots.Count, cancellationToken);
+                    if (archive.Publish(new(run.Id, pull)) is { } replaced)
+                        await progress.FinishAsync(replaced.RunId, "superseded", ct: cancellationToken);
+                }
+                else await progress!.FinishAsync(run.Id, "failed", "archive-unavailable", cancellationToken);
+            }
             logger.LogInformation(
                 "{Provider} quote sync completed with {QuoteCount} quotes: {NewCount} new, {UpdatedCount} updated, and {UnchangedCount} unchanged.",
                 provider.ProviderName,
@@ -202,29 +220,45 @@ internal sealed class EnterpriseQuoteSyncService(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            db.ChangeTracker.Clear();
-            var cancelledRun = await db.FulcrumQuoteSyncRuns.SingleAsync(candidate => candidate.Id == run.Id, CancellationToken.None);
-            cancelledRun.Status = FulcrumQuoteSyncStatuses.Failed;
-            cancelledRun.CompletedAt = DateTimeOffset.UtcNow;
-            cancelledRun.ErrorMessage = "The synchronization was cancelled before completion.";
-            await db.SaveChangesAsync(CancellationToken.None);
+            await FailSafelyAsync(run.Id, trackArchive, true);
             throw;
         }
-        catch (Exception exception)
+        catch (Exception)
         {
-            db.ChangeTracker.Clear();
-            var failedRun = await db.FulcrumQuoteSyncRuns
-                .SingleAsync(candidate => candidate.Id == run.Id, CancellationToken.None);
-            failedRun.Status = FulcrumQuoteSyncStatuses.Failed;
-            failedRun.CompletedAt = DateTimeOffset.UtcNow;
-            failedRun.ErrorMessage = Truncate(exception.Message, 2000);
-            await db.SaveChangesAsync(CancellationToken.None);
+            await FailSafelyAsync(run.Id, trackArchive, false);
             throw;
         }
     }
 
-    private static string Truncate(string value, int maxLength) =>
-        value.Length <= maxLength ? value : value[..maxLength];
+    private async Task FailSafelyAsync(Guid id, bool trackArchive, bool cancelled)
+    {
+        using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        try
+        {
+            db.ChangeTracker.Clear();
+            var run = await db.FulcrumQuoteSyncRuns.SingleAsync(candidate => candidate.Id == id, cleanup.Token);
+            run.Status = FulcrumQuoteSyncStatuses.Failed;
+            run.CompletedAt = Clock.GetUtcNow();
+            run.ErrorMessage = cancelled ? "The synchronization was cancelled before completion."
+                : "The synchronization could not be completed. Existing records were retained.";
+            await db.SaveChangesAsync(cleanup.Token);
+        }
+        catch (Exception)
+        {
+            logger.LogWarning("The failed quote sync status could not be saved.");
+        }
+        finally
+        {
+            if (trackArchive)
+            {
+                try { await progress!.FinishAsync(id, cancelled ? "interrupted" : "failed", cancelled ? "cancelled" : null, cleanup.Token); }
+                catch (Exception)
+                {
+                    logger.LogWarning("The failed archive progress status could not be saved; stale detection will recover it.");
+                }
+            }
+        }
+    }
 }
 
 internal sealed record EnterpriseQuoteSyncResult(

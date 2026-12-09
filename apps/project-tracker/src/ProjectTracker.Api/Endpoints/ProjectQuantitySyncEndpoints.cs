@@ -35,6 +35,7 @@ public static class ProjectQuantitySyncEndpoints
     private static async Task<IResult> RefreshCatalogAsync(
         FulcrumProjectQuantityProvider provider,
         IEnterpriseProviderSource providerSource,
+        [Microsoft.AspNetCore.Mvc.FromServices] FulcrumSyncActivityTracker activities,
         CancellationToken cancellationToken)
     {
         var activeProvider = await providerSource.GetActiveProviderAsync(cancellationToken);
@@ -46,7 +47,8 @@ public static class ProjectQuantitySyncEndpoints
 
         try
         {
-            return Results.Ok(await provider.RefreshLookupCatalogAsync(cancellationToken));
+            return Results.Ok(await activities.TrackAsync("project-tracker", "manual",
+                token => provider.RefreshLookupCatalogAsync(token), cancellationToken));
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {

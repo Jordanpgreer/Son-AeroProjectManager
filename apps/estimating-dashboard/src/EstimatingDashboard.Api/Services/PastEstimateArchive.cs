@@ -15,7 +15,7 @@ internal sealed class PastEstimateArchive(EstimatingAccessDbContext db, FulcrumQ
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public async Task RefreshAsync(IReadOnlyList<FulcrumQuoteSnapshot> snapshots,
-        IReadOnlyList<EstimatingHistoryImportRow> rows, CancellationToken ct)
+        IReadOnlyList<EstimatingHistoryImportRow> rows, CancellationToken ct, Func<bool, Task>? processed = null)
     {
         if (snapshots.Count == 0) return;
         var current = await db.PastEstimateVersions.AsNoTracking().Where(v => v.IsCurrent)
@@ -31,7 +31,30 @@ internal sealed class PastEstimateArchive(EstimatingAccessDbContext db, FulcrumQ
         foreach (var snapshot in rotation.OrderBy(s => current.ContainsKey(s.Quote.Id)))
         {
             ct.ThrowIfCancellationRequested();
-            if (!mapped.TryGetValue(snapshot.Quote.Id, out var row)) continue;
+            var succeeded = true;
+            try { await CaptureAsync(snapshot); }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception error) when (error is InvalidDataException or JsonException
+                || error is FulcrumReadFailureException { StatusCode: System.Net.HttpStatusCode.NotFound })
+            {
+                failures++;
+                succeeded = false;
+                logger.LogWarning("Could not capture Past Estimate {QuoteNumber}; its stored versions were retained.", snapshot.Quote.Number);
+            }
+            catch
+            {
+                if (processed is not null) await processed(false);
+                throw;
+            }
+            if (processed is not null) await processed(succeeded);
+        }
+        if (failures > 0)
+            throw new InvalidDataException($"Past Estimates could not capture {failures} quotes. Successful captures were saved. The remaining quotes will be retried on the next sync.");
+
+        async Task CaptureAsync(FulcrumQuoteSnapshot snapshot)
+        {
+            if (!mapped.TryGetValue(snapshot.Quote.Id, out var row))
+                throw new InvalidDataException("A quote had no archive mapping.");
             var header = Header(snapshot, row);
             if (current.ContainsKey(row.SourceId) && (snapshot.Report is null
                     || snapshot.DateDefinitions is { Status: not "Succeeded" }))
@@ -44,7 +67,8 @@ internal sealed class PastEstimateArchive(EstimatingAccessDbContext db, FulcrumQ
                 var prior = JsonSerializer.Deserialize<PastEstimateDocument>(priorJson, Json)!;
                 if (snapshot.Report is null)
                     header = header with { ExpirationDate = prior.ExpirationDate, ClosedDate = prior.ClosedDate,
-                        QuotedDate = header.QuotedDate ?? prior.QuotedDate };
+                        QuotedDate = header.QuotedDate ?? prior.QuotedDate, Priority = prior.Priority,
+                        CreatedUtc = header.CreatedUtc ?? prior.CreatedUtc };
                 if (snapshot.DateDefinitions is { Status: not "Succeeded" } &&
                     !FulcrumQuoteDateFields.Find(snapshot.Quote, null, "RFQ Receive Date (From Customer)").Found)
                     header = header with { ReceivedDate = prior.ReceivedDate };
@@ -55,21 +79,10 @@ internal sealed class PastEstimateArchive(EstimatingAccessDbContext db, FulcrumQ
             var reconciliationWeek = (DateOnly.FromDateTime(clock.GetUtcNow().UtcDateTime).DayNumber + row.QuoteNumber % 7) / 7;
             var stamp = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
                 reconciliationWeek + "|" + marker + JsonSerializer.Serialize(header, Json))));
-            if (current.GetValueOrDefault(row.SourceId) == stamp) continue;
-            try
-            {
-                var document = await ReadLinesAsync(row.SourceId, header, ct);
-                await StoreAsync(row.SourceId, stamp, document, ct);
-            }
-            catch (Exception error) when (error is InvalidDataException or JsonException
-                || error is FulcrumReadFailureException { StatusCode: System.Net.HttpStatusCode.NotFound })
-            {
-                failures++;
-                logger.LogWarning("Could not capture Past Estimate {QuoteNumber}; its stored versions were retained.", row.QuoteNumber);
-            }
+            if (current.GetValueOrDefault(row.SourceId) == stamp) return;
+            var document = await ReadLinesAsync(row.SourceId, header, ct);
+            await StoreAsync(row.SourceId, stamp, document, ct);
         }
-        if (failures > 0)
-            throw new InvalidDataException($"Past Estimates could not capture {failures} quotes. Successful captures were saved. The remaining quotes will be retried on the next sync.");
     }
 
     private async Task<PastEstimateDocument> ReadLinesAsync(string sourceId, PastEstimateDocument header, CancellationToken ct)
@@ -104,9 +117,10 @@ internal sealed class PastEstimateArchive(EstimatingAccessDbContext db, FulcrumQ
         var json = JsonSerializer.Serialize(doc, Json);
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
         var prior = await db.PastEstimateVersions.SingleOrDefaultAsync(v => v.SourceId == sourceId && v.IsCurrent, ct);
-        if (prior?.DocumentJson == json)
+        if (prior is not null && (prior.DocumentJson == json || OnlyAddsSourceMetadata(prior.DocumentJson, doc)))
         {
             prior.SourceStamp = stamp;
+            prior.DocumentJson = json;
             await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
             db.Entry(prior).State = EntityState.Detached;
@@ -136,5 +150,19 @@ internal sealed class PastEstimateArchive(EstimatingAccessDbContext db, FulcrumQ
         await tx.CommitAsync(ct);
         db.Entry(next).State = EntityState.Detached;
         if (prior is not null) db.Entry(prior).State = EntityState.Detached;
+    }
+
+    // A current capture made before these fields were archived can be enriched in place.
+    // Every previously recorded value, including source metadata, must still match.
+    private static bool OnlyAddsSourceMetadata(string priorJson, PastEstimateDocument incoming)
+    {
+        var prior = JsonSerializer.Deserialize<PastEstimateDocument>(priorJson, Json)!;
+        var comparable = incoming with
+        {
+            Priority = prior.Priority is null ? null : incoming.Priority,
+            CreatedUtc = prior.CreatedUtc is null ? null : incoming.CreatedUtc,
+            ModifiedUtc = prior.ModifiedUtc is null ? null : incoming.ModifiedUtc
+        };
+        return priorJson == JsonSerializer.Serialize(comparable, Json);
     }
 }

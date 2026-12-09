@@ -32,6 +32,7 @@ public sealed class EstimatingAccessDbContext(
         modelBuilder.ApplyConfiguration(new SonAero.Platform.Diagnostics.ArdaErrorEventConfiguration());
         VendorQuoteModelConfiguration.Configure(modelBuilder);
         PastEstimateRevisionFile.Configure(modelBuilder);
+        PastEstimateSyncProgress.Configure(modelBuilder);
         modelBuilder.Entity<PastEstimateVersion>(entity =>
         {
             entity.ToTable("PastEstimateVersions");

@@ -5,6 +5,8 @@ import { portalApi, toErrorMessage } from './api'
 import { estimatingAdminApi } from './estimatingApi'
 import { projectTrackerAdminApi } from './projectTrackerApi'
 import { qualityAdminApi } from './qualityApi'
+import ArchiveProgressIndicator from '../ArchiveProgressIndicator'
+import { resolveModuleApplicationUrl } from './moduleUrls'
 import type { EnterpriseIntegrationProvider, EnterpriseQuoteSyncResult, IntegrationCredential, IntegrationCredentialOverview, ProjectLookupCatalogRefreshResult, QualityShipmentRefreshResult } from './types'
 
 const FULCRUM_NAME = 'Fulcrum Public API'
@@ -28,13 +30,14 @@ function formatDate(value: string | null) {
   }).format(new Date(value))
 }
 
-export default function IntegrationCredentialsPanel() {
+export default function IntegrationCredentialsPanel({ accountKey }: { accountKey: string }) {
   const [credentials, setCredentials] = useState<IntegrationCredential[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
   const [testing, setTesting] = useState<string | null>(null)
   const [syncing, setSyncing] = useState<string | null>(null)
+  const [pullStage, setPullStage] = useState('')
   const [savingProvider, setSavingProvider] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [message, setMessage] = useState<string | null>(null)
@@ -44,6 +47,7 @@ export default function IntegrationCredentialsPanel() {
   const [editingKey, setEditingKey] = useState<string | null>(FULCRUM_KEY)
   const [displayName, setDisplayName] = useState(FULCRUM_NAME)
   const [secret, setSecret] = useState('')
+  const estimatingUrl = resolveModuleApplicationUrl(window.location, 5160)
 
   const sortedCredentials = useMemo(
     () => [...credentials].sort((left, right) => left.displayName.localeCompare(right.displayName)),
@@ -209,6 +213,7 @@ export default function IntegrationCredentialsPanel() {
     const failures: string[] = []
     try {
       try {
+        setPullStage('Pulling Estimating quotes. Past Estimates capture may continue afterward.')
         const result = await estimatingAdminApi<EnterpriseQuoteSyncResult>(
           '/api/quote-history/sync',
           { method: 'POST' },
@@ -222,6 +227,7 @@ export default function IntegrationCredentialsPanel() {
       }
 
       try {
+        setPullStage('Refreshing the Project Tracker catalog.')
         const result = await projectTrackerAdminApi<ProjectLookupCatalogRefreshResult>(
           '/api/project-quantity-lookups/refresh',
           { method: 'POST' },
@@ -235,6 +241,7 @@ export default function IntegrationCredentialsPanel() {
       }
 
       try {
+        setPullStage('Refreshing Quality shipments.')
         const result = await qualityAdminApi<QualityShipmentRefreshResult>(
           '/api/shipments/refresh',
           { method: 'POST' },
@@ -249,10 +256,11 @@ export default function IntegrationCredentialsPanel() {
           ? { ...item, lastUsedAt: new Date().toISOString() }
           : item,
       ))
-      if (successes.length > 0) setMessage(`Fulcrum global pull completed. ${successes.join('. ')}.`)
+      if (successes.length > 0) setMessage(`${failures.length ? 'Module pulls partially completed.' : 'Module pull requests finished.'} ${successes.join('. ')}. Past Estimates readiness is shown separately below.`)
       if (failures.length > 0) setError(`Some Fulcrum pulls failed. ${failures.join('. ')}`)
     } finally {
       setSyncing(null)
+      setPullStage('')
     }
   }
 
@@ -303,6 +311,7 @@ export default function IntegrationCredentialsPanel() {
 
         {error && <p className="admin-message error" role="alert">{error}</p>}
         {message && <p className="admin-message success" role="status"><CheckCircle2 size={15} aria-hidden="true" /> {message}</p>}
+        {syncing && <p className="admin-message" role="status">{pullStage || 'Starting Fulcrum module pulls…'}</p>}
 
         <form className="integration-credential-form" onSubmit={(event) => void saveCredential(event)}>
           <label>
@@ -335,6 +344,9 @@ export default function IntegrationCredentialsPanel() {
           </div>
         </form>
       </section>
+
+      <ArchiveProgressIndicator endpoint={estimatingUrl + '/api/past-estimates/progress'}
+        modulesEndpoint={estimatingUrl + '/api/fulcrum-sync/progress'} accountKey={accountKey} />
 
       <section className="admin-surface" aria-labelledby="saved-credentials-heading">
         <header className="admin-surface-head">

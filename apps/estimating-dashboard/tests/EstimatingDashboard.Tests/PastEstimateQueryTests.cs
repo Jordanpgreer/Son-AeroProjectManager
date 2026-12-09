@@ -106,13 +106,15 @@ public sealed class PastEstimateQueryTests
         app.MapGroup("/api").MapPastEstimateEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(source => source.Endpoints)
             .OfType<RouteEndpoint>().ToArray();
-        Assert.Equal(5, endpoints.Length);
+        Assert.Equal(6, endpoints.Length);
         Assert.Contains(endpoints, route => route.RoutePattern.RawText == "/api/past-estimates/coverage");
         foreach (var endpoint in endpoints)
         {
             var backup = endpoint.RoutePattern.RawText!.EndsWith("/backup.xlsx");
+            var progress = endpoint.RoutePattern.RawText!.EndsWith("/progress");
             var policy = Assert.Single(endpoint.Metadata.GetOrderedMetadata<IAuthorizeData>()).Policy;
-            Assert.Equal(backup ? EstimatingPolicies.ExportPastEstimates : EstimatingPolicies.ViewPastEstimates, policy);
+            Assert.Equal(progress ? EstimatingPolicies.ViewSyncProgress
+                : backup ? EstimatingPolicies.ExportPastEstimates : EstimatingPolicies.ViewPastEstimates, policy);
         }
     }
 

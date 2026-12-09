@@ -18,6 +18,8 @@ builder.Services.AddScoped<EstimatingAccessPreviewService>();
 builder.Services.AddScoped<IEstimatingAccessStore, EstimatingAccessStore>();
 builder.Services.AddScoped<EstimatingHistorySchemaInitializer>();
 builder.Services.AddScoped<PastEstimateArchive>();
+builder.Services.AddSingleton<PastEstimateProgressTracker>();
+builder.Services.AddHostedService<PastEstimateProgressHeartbeat>();
 builder.Services.AddSingleton<PastEstimateBackfillQueue>();
 builder.Services.AddHostedService<PastEstimateBackfillWorker>();
 builder.Services.AddScoped<DevelopmentQuoteFolderDemoSeeder>();
@@ -131,6 +133,7 @@ else
 
 builder.Services.AddAuthorization(options =>
 {
+    EstimatingPolicies.ConfigureSyncProgress(options);
     options.AddPolicy(EstimatingPolicies.ViewPastEstimates, policy => policy
         .RequireClaim(EstimatingPolicies.PermissionClaim, EstimatingPermissions.ViewPastEstimates));
     options.AddPolicy(EstimatingPolicies.ExportPastEstimates, policy => policy
@@ -353,6 +356,7 @@ api.MapGet("/benny/idle-settings", async (
     .RequireAuthorization(EstimatingPolicies.Viewer);
 api.MapEstimatingHistoryEndpoints();
 api.MapPastEstimateEndpoints();
+api.MapFulcrumSyncProgressEndpoints();
 api.MapPastEstimateRevisionImport();
 api.MapPastEstimatePdfEndpoints();
 api.MapQuoteTimingDiagnosticEndpoints();

@@ -37,15 +37,23 @@ public sealed class PastEstimateArchiveTests
             CurrencyInfo: Element("""{"primaryCurrencyCode":"USD","documentCurrencyCode":"USD"}"""),
             BillingAddress: Element("""{"name":"Accounts","address1":"123 Example Road","city":"Denver","stateProvince":"CO"}"""),
             ShippingAddresses: Element("""[{"name":"Receiving","address1":"13 Dock"},{"name":"Warehouse","address1":"27 Dock"}]"""),
-            PaymentTerms: Element("""{"name":"Net 30"}"""));
+            PaymentTerms: Element("""{"name":"Net 30"}"""), CreatedUtc: modified.AddDays(-6));
         var report = new FulcrumQuoteReportDto("q", 4820, "Customer", "Sales", "Won", 13856.20m,
-            QuotedDate: modified, ClosedDate: modified, Discount: 40m);
+            QuotedDate: modified, ClosedDate: modified, Discount: 40m, Priority: "Moderate");
         var snapshot = new FulcrumQuoteSnapshot(quote, report);
         var row = Assert.Single(FulcrumQuoteMapper.Map([snapshot], new Dictionary<int, EstimatingQuoteHistoryRecord>(), settings).Rows);
 
+        var legacy = new FulcrumQuoteSnapshot(quote with { CreatedUtc = null, ModifiedUtc = null },
+            report with { Priority = null });
+        await archive.RefreshAsync([legacy], [row], default);
+        var legacyId = await db.PastEstimateVersions.Select(v => v.Id).SingleAsync();
         await archive.RefreshAsync([snapshot], [row], default);
         var stored = await db.PastEstimateVersions.AsNoTracking().SingleAsync();
         var doc = JsonSerializer.Deserialize<PastEstimateDocument>(stored.DocumentJson, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        Assert.Equal(legacyId, stored.Id);
+        Assert.Equal("Moderate", doc.Priority);
+        Assert.Equal(quote.CreatedUtc, doc.CreatedUtc);
+        Assert.Equal(modified, doc.ModifiedUtc);
         Assert.Equal("Won", doc.Outcome);
         Assert.Equal(new DateTime(2026, 11, 17), doc.ReceivedDate);
         Assert.Equal(new DateTime(2026, 11, 20), doc.CompletedDate);
@@ -69,7 +77,7 @@ public sealed class PastEstimateArchiveTests
         Assert.Null(stored.SourceRevision);
 
         await archive.RefreshAsync([snapshot], [row], default);
-        Assert.Equal(3, handler.Requests);
+        Assert.Equal(6, handler.Requests);
         var changed = snapshot with { Quote = quote with { ModifiedUtc = modified.AddDays(1), NotesToCustomer = "Amended" } };
         handler.FailFees = true;
         await Assert.ThrowsAsync<FulcrumReadFailureException>(() => archive.RefreshAsync([changed], [row], default));
@@ -85,6 +93,54 @@ public sealed class PastEstimateArchiveTests
         await archive.RefreshAsync([changed], [row], default);
         Assert.Equal(3, await db.PastEstimateVersions.CountAsync());
         Assert.Contains("Tooling", (await db.PastEstimateVersions.SingleAsync(v => v.IsCurrent)).DocumentJson);
+    }
+
+    [Fact]
+    public async Task Unavailable_report_retains_source_metadata_while_independent_changes_are_captured()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new EstimatingAccessDbContext(new DbContextOptionsBuilder<EstimatingAccessDbContext>()
+            .UseSqlite(connection).Options);
+        await PastEstimateSchema.InitializeAsync(db);
+        using var http = new HttpClient(new Handler());
+        var settings = new FulcrumQuoteSyncOptions();
+        var client = new FulcrumQuoteGenerationClient(http, Options.Create(settings), new Credentials());
+        var archive = new PastEstimateArchive(db, client, new TestClock(), NullLogger<PastEstimateArchive>.Instance);
+        var created = new DateTimeOffset(2026, 11, 17, 9, 0, 0, TimeSpan.FromHours(-7));
+        var modified = created.AddDays(6);
+        var quote = new FulcrumQuoteDto("q", 4820, "c", "won", 100m, null, null,
+            ModifiedUtc: modified, NotesToCustomer: "Original");
+        var report = new FulcrumQuoteReportDto("q", 4820, "Customer", "Sales", "Won", 100m,
+            Priority: "Moderate", CreatedUtc: created);
+        var snapshot = new FulcrumQuoteSnapshot(quote, report);
+        var row = Assert.Single(FulcrumQuoteMapper.Map([snapshot], new Dictionary<int, EstimatingQuoteHistoryRecord>(), settings).Rows);
+        await archive.RefreshAsync([snapshot], [row], default);
+        var original = await db.PastEstimateVersions.AsNoTracking().SingleAsync();
+
+        var unavailable = snapshot with { Report = null, Quote = quote with
+            { ModifiedUtc = modified.AddDays(1), NotesToCustomer = "Amended" } };
+        await archive.RefreshAsync([unavailable], [row], default);
+        var retained = await CurrentAsync();
+        Assert.Equal("Amended", retained.CustomerNotes);
+        Assert.Equal("Moderate", retained.Priority);
+        Assert.Equal(created.ToUniversalTime(), retained.CreatedUtc);
+        Assert.Equal(TimeSpan.Zero, retained.CreatedUtc!.Value.Offset);
+        Assert.Equal(modified.AddDays(1).ToUniversalTime(), retained.ModifiedUtc);
+        Assert.Equal(2, await db.PastEstimateVersions.CountAsync());
+        Assert.Equal(original.DocumentJson, (await db.PastEstimateVersions.AsNoTracking().SingleAsync(v => v.Id == original.Id)).DocumentJson);
+
+        var recovered = unavailable with { Report = report with { Priority = "High" } };
+        await archive.RefreshAsync([recovered], [row], default);
+        Assert.Equal("High", (await CurrentAsync()).Priority);
+        Assert.Equal(3, await db.PastEstimateVersions.CountAsync());
+        await archive.RefreshAsync([recovered with { Report = report with { Priority = null } }], [row], default);
+        Assert.Null((await CurrentAsync()).Priority);
+        Assert.Equal(4, await db.PastEstimateVersions.CountAsync());
+
+        async Task<PastEstimateDocument> CurrentAsync() => JsonSerializer.Deserialize<PastEstimateDocument>(
+            await db.PastEstimateVersions.AsNoTracking().Where(v => v.IsCurrent).Select(v => v.DocumentJson).SingleAsync(),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
     }
 
     [Fact]

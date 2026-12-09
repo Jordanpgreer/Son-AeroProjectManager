@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using SonAero.Platform.Security;
+using Microsoft.AspNetCore.Authorization;
 
 namespace EstimatingDashboard.Api.Auth;
 
@@ -82,6 +83,11 @@ public static class EstimatingPermissions
 
 public static class EstimatingPolicies
 {
+    public static void ConfigureSyncProgress(AuthorizationOptions options) =>
+        options.AddPolicy(ViewSyncProgress, policy => policy.RequireAssertion(context =>
+            context.User.HasClaim(PermissionClaim, EstimatingPermissions.ViewPastEstimates)
+            || context.User.HasClaim(PermissionClaim, EstimatingPermissions.AdministerSettings)));
+
     public const string Viewer = "EstimatingViewer";
     public const string Editor = "EstimatingEditor";
     public const string Admin = "EstimatingAdmin";
@@ -90,6 +96,7 @@ public static class EstimatingPolicies
     public const string AdministerRates = "EstimatingAdministerRates";
     public const string ViewHistory = "EstimatingViewHistory";
     public const string ViewPastEstimates = "EstimatingViewPastEstimates";
+    public const string ViewSyncProgress = "EstimatingViewSyncProgress";
     public const string ExportPastEstimates = "EstimatingExportPastEstimates";
     public const string ImportHistory = "EstimatingImportHistory";
     public const string ManageHistory = "EstimatingManageHistory";

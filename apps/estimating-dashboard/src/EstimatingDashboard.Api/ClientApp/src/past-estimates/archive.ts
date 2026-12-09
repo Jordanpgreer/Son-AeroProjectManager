@@ -86,6 +86,18 @@ export interface ArchiveDetail {
     closedDate: string | null
     expirationDate: string | null
     revision: string | null
+    priority?: string | null
+    createdUtc?: string | null
+    modifiedUtc?: string | null
+    presentation?: {
+      subtotal?: number | null
+      showItemPrices?: boolean | null
+      showTotal?: boolean | null
+      paymentTerms?: string | null
+      billingAddress?: string | null
+      shippingAddress?: string | null
+      shippingMethod?: string | null
+    } | null
     parts: ArchivedPart[]
     fees: ArchivedFee[]
   }

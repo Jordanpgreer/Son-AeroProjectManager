@@ -103,9 +103,17 @@ public static class QualityShippingEndpoints
 
         api.MapPost("/shipments/refresh", async (
             IQualityShipmentSyncService synchronization,
+            [FromServices] SonAero.Platform.Integrations.FulcrumSyncActivityTracker activities,
+            [FromServices] SonAero.Platform.Integrations.IEnterpriseProviderSource providerSource,
             CancellationToken cancellationToken) =>
-            Results.Ok(new QualityShipmentRefreshResultDto(
-                await synchronization.SyncAllAsync(cancellationToken))))
+        {
+            var activeProvider = await providerSource.GetActiveProviderAsync(cancellationToken);
+            var changed = string.Equals(activeProvider, "Fulcrum", StringComparison.OrdinalIgnoreCase)
+                ? await activities.TrackAsync("quality-shipments", "manual",
+                    token => synchronization.SyncAllAsync(token), cancellationToken)
+                : await synchronization.SyncAllAsync(cancellationToken);
+            return Results.Ok(new QualityShipmentRefreshResultDto(changed));
+        })
             .RequireAuthorization(QualityAssurancePermissions.ShipmentsView);
 
         api.MapGet("/shipments/{id:int}", async (

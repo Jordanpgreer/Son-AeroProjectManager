@@ -18,8 +18,10 @@ public sealed class FulcrumProjectLookupRefreshWorker(
         await using var scope = scopeFactory.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<FulcrumProjectQuantityProvider>()
             .RefreshLookupCatalogAsync(cancellationToken);
-        await scope.ServiceProvider.GetRequiredService<ProjectQuantityScheduledSyncService>()
+        var result = await scope.ServiceProvider.GetRequiredService<ProjectQuantityScheduledSyncService>()
             .RunAsync(cancellationToken);
+        if (!result.IsComplete)
+            throw new InvalidOperationException("Some project updates did not finish. Existing data was retained; the next scheduled pull will retry.");
     }
     internal static DateTimeOffset NextRefreshUtc(
         DateTimeOffset nowUtc,

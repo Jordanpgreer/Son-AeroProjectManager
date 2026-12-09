@@ -20,7 +20,8 @@ internal static class PastEstimateMapping
             report?.TotalInPrimaryCurrency ?? quote.TotalInPrimaryCurrency, Text(quote.CurrencyInfo, "documentCurrencyCode"),
             Text(quote.CurrencyInfo, "primaryCurrencyCode"), contact.Length == 0 ? row.CustomerContact : contact,
             quote.NotesToCustomer ?? report?.PublicNote, (report?.QuotedDate ?? quote.QuotedDate)?.Date,
-            report?.ClosedDate?.Date, report?.ExpirationDate?.Date, null, [], [], Presentation(quote, report));
+            report?.ClosedDate?.Date, report?.ExpirationDate?.Date, null, [], [], Presentation(quote, report),
+            report?.Priority, (quote.CreatedUtc ?? report?.CreatedUtc)?.ToUniversalTime(), quote.ModifiedUtc?.ToUniversalTime());
     }
 
     private static PastEstimatePresentation? Presentation(FulcrumQuoteDto quote, FulcrumQuoteReportDto? report)

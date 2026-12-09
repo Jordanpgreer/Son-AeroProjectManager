@@ -14,7 +14,8 @@ internal static class PastEstimateWorkbook
         var quotes = new Sheets(book, "Quotes", "Source ID", "Version ID", "Quote", "Version", "Fulcrum revision",
             "Current", "Captured UTC", "Customer", "Contact", "Salesperson", "Estimator", "Outcome",
             "RFQ / reference", "Received", "Assigned", "Completed", "RFQ due", "Quoted", "Closed", "Expires",
-            "Total", "Total currency", "Line currency", "Note to customer", "Source revision date");
+            "Total", "Total currency", "Line currency", "Note to customer", "Source revision date", "Priority",
+            "Source created UTC", "Source modified UTC");
         var layout = new Sheets(book, "PDF Details", "Source ID", "Version ID", "Seller", "Seller address",
             "Seller email", "Seller phone", "Customer email", "Customer phone", "Billing address", "Shipping address",
             "Shipping method", "Payment terms", "Terms and conditions", "Subtotal", "Discount", "Tax",
@@ -40,7 +41,8 @@ internal static class PastEstimateWorkbook
                     version.IsCurrent, version.CapturedUtc, doc.Customer, doc.Contact, doc.SalesPerson, doc.Estimator,
                     doc.Outcome, doc.RfqReference, doc.ReceivedDate, doc.AssignedDate, doc.CompletedDate, doc.DueDate,
                     doc.QuotedDate, doc.ClosedDate, doc.ExpirationDate, doc.Total, doc.TotalCurrency, doc.Currency,
-                    doc.CustomerNotes, version.RevisionDate?.ToDateTime(TimeOnly.MinValue));
+                    doc.CustomerNotes, version.RevisionDate?.ToDateTime(TimeOnly.MinValue), doc.Priority,
+                    doc.CreatedUtc?.UtcDateTime, doc.ModifiedUtc?.UtcDateTime);
                 if (doc.Presentation is { } pdf)
                     layout.Add(version.SourceId, version.Id, pdf.SellerName, pdf.SellerAddress, pdf.SellerEmail,
                         pdf.SellerPhone, pdf.CustomerEmail, pdf.CustomerPhone, pdf.BillingAddress, pdf.ShippingAddress,

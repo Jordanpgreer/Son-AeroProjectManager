@@ -14,6 +14,7 @@ $tokens = Join-Path $repoRoot 'shared\branding\brand-tokens.css'
 $shellStyles = Join-Path $repoRoot 'shared\branding\arda-shell.css'
 $globalNavigation = Join-Path $repoRoot 'shared\branding\ArdaGlobalNavigation.tsx'
 $interactionFiles = @('ArdaNotificationInbox.tsx', 'ArdaSidebar.tsx', 'arda-interactions.css', 'useArdaAutoRefresh.ts')
+$archiveProgressFiles = @('ArchiveProgressIndicator.tsx', 'useArchiveProgress.ts', 'archiveProgress.ts', 'archive-progress.css')
 $assetNames = @(
     'arda-lockup.png',
     'arda-mark.png',
@@ -73,6 +74,12 @@ foreach ($clientApp in $clientApps) {
 
     foreach ($interactionFile in $interactionFiles) {
         Copy-Item -LiteralPath (Join-Path (Join-Path $repoRoot 'shared\branding') $interactionFile) -Destination (Join-Path $clientApp 'src') -Force
+    }
+
+    if ($clientApp -match '\\(portal|estimating-dashboard)\\') {
+        foreach ($progressFile in $archiveProgressFiles) {
+            Copy-Item -LiteralPath (Join-Path (Join-Path $repoRoot 'shared\branding') $progressFile) -Destination (Join-Path $clientApp 'src') -Force
+        }
     }
 
     Write-Host "Synced branding -> $brandDir"

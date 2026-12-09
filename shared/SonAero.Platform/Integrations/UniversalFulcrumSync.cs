@@ -48,6 +48,7 @@ public static class UniversalFulcrumSyncRegistration
         services.AddSingleton<FulcrumSnapshotStore>();
         services.AddTransient<FulcrumReadSnapshotHandler>();
         services.AddSingleton<FulcrumScheduledRunCoordinator>();
+        services.AddSingleton<FulcrumSyncActivityTracker>();
         return services;
     }
 
@@ -58,7 +59,8 @@ public static class UniversalFulcrumSyncRegistration
 
 public sealed class FulcrumScheduledRunCoordinator(FulcrumSnapshotStore store,
     IOptions<UniversalFulcrumSyncOptions> options, TimeProvider clock,
-    ILogger<FulcrumScheduledRunCoordinator> logger)
+    ILogger<FulcrumScheduledRunCoordinator> logger,
+    FulcrumSyncActivityTracker? activity = null)
 {
     public async Task<bool> RunAsync(string module, Func<CancellationToken, Task> action,
         CancellationToken cancellationToken)
@@ -77,7 +79,11 @@ public sealed class FulcrumScheduledRunCoordinator(FulcrumSnapshotStore store,
             // Cancel before the durable lease expires, including very large vendor/project runs.
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             deadline.CancelAfter(TimeSpan.FromMinutes(90));
-            await action(deadline.Token);
+            // Estimating tracks after its additional process-local gate admits the pull.
+            if (activity is not null && module is "project-tracker" or "quality-shipments")
+                await activity.TrackAsync(module, "scheduled", action, deadline.Token);
+            else
+                await action(deadline.Token);
             await store.PublishAsync(key, owner, "{}"u8.ToArray(), "application/json", now,
                 options.Value.NextBoundary(clock.GetUtcNow()), cancellationToken);
             return true;

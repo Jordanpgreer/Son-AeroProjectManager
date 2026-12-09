@@ -1,0 +1,17 @@
+.archive-progress { padding: 14px 16px; margin-block: 12px; border: 1px solid var(--line-2, #cbd8e2); border-radius: 10px; background: var(--surface-2, #eef4f8); color: var(--ink, #1e293b); font-size: 13px; }
+.archive-progress-state { display: flex; gap: 9px; align-items: flex-start; }
+.archive-progress-state > svg { flex: none; margin-top: 2px; }
+.archive-progress-state[data-tone='warning'] > svg { color: var(--warning, #ad710b); }
+.archive-progress-state[data-tone='success'] > svg { color: var(--success, #27805a); }
+.archive-progress p { margin: 5px 0 0; line-height: 1.5; }
+.archive-progress-times { display: flex; flex-wrap: wrap; gap: 6px 20px; margin-top: 9px; color: var(--muted, #66788a); font-size: 12px; }
+.archive-progress progress { display: block; width: 100%; height: 7px; margin-top: 10px; accent-color: var(--steel, #2f679b); }
+.archive-progress-modules { border-top: 1px solid var(--line-2, #cbd8e2); margin-top: 12px; padding-top: 12px; }
+.archive-progress .archive-progress-note { color: var(--muted, #66788a); font-size: 12px; }
+.archive-progress-modules ul { list-style: none; padding: 0; margin: 8px 0 0; }
+.archive-progress-modules li { display: flex; justify-content: space-between; gap: 14px; padding-block: 5px; }
+.archive-progress-modules li > span:last-child { text-align: right; }
+.archive-progress-modules small { display: block; color: var(--muted, #66788a); }
+@keyframes archive-progress-spin { to { transform: rotate(360deg); } }
+.archive-progress-spin { animation: archive-progress-spin 1.5s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .archive-progress-spin { animation: none; } }

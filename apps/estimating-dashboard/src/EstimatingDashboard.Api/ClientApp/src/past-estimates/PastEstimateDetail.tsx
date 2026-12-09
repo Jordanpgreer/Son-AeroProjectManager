@@ -1,14 +1,32 @@
-import { ArrowLeft, Download, FileText } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, FileText } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { archiveLink, dateLabel, money, revisionOptionLabel, revisionPdfUrl, type ArchiveDetail } from './archive'
+import { archiveLink, revisionOptionLabel, revisionPdfUrl, type ArchiveDetail } from './archive'
 import { useArchiveRequest } from './useArchiveRequest'
 import PastEstimateRevisionFiles from '../PastEstimateRevisionFiles'
+import PastEstimatePricing from './PastEstimatePricing'
 import RevisionPreview from './RevisionPreview'
 import RevisionImport from './RevisionImport'
 
-function Fields({ entries }: { entries: [string, ReactNode][] }) {
-  return <dl className="pe-fields">{entries.map(([label, value]) =>
-    <div key={label}><dt>{label}</dt><dd>{value || '—'}</dd></div>)}</dl>
+function RecordSection({ title, children }: { title: string; children: ReactNode }) {
+  return <details className="pe-record-panel" open>
+    <summary><h3>{title}</h3><ChevronDown size={15} aria-hidden="true" /></summary>
+    {children}
+  </details>
+}
+
+function Field({ label, value }: { label: string; value: ReactNode }) {
+  return <div><dt>{label}</dt><dd>{value || '—'}</dd></div>
+}
+
+function Status({ value }: { value: string }) {
+  return <span className="pe-outcome" data-status={value.toLowerCase()}><i aria-hidden="true" />{value}</span>
+}
+
+const dateFormat = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+function recordDate(value: string | null | undefined) {
+  if (!value) return '—'
+  const date = new Date(value.slice(0, 10) + 'T00:00:00Z')
+  return Number.isNaN(date.valueOf()) ? value : dateFormat.format(date)
 }
 
 export default function PastEstimateDetail({ params, quote, canUpload }: { params: URLSearchParams; quote: string; canUpload: boolean }) {
@@ -21,71 +39,69 @@ export default function PastEstimateDetail({ params, quote, canUpload }: { param
   const [showPreview, setShowPreview] = useState(false)
   const revision = doc?.revision || detail?.sourceRevision
   useEffect(() => { if (detail) heading.current?.focus({ preventScroll: true }) }, [detail])
-  return <section className="quote-dashboard-page qd-dashboard pe-page">
-    <a href={archiveLink(params, { quote: null, version: null })} className="pe-back"><ArrowLeft size={16} />Back to past estimates</a>
+
+  return <section className="quote-dashboard-page qd-dashboard pe-page pe-record">
+    <header className="pe-record-heading">
+      <a href={archiveLink(params, { quote: null, version: null })} className="pe-back"><ArrowLeft size={15} />Past estimates</a>
+      {detail && doc && <>
+        <div className="pe-record-identity">
+          <h2 ref={heading} tabIndex={-1}>Quote #{doc.quoteNumber}</h2>
+          {doc.outcome && <Status value={doc.outcome} />}
+          <select className="pe-revision-select" aria-label="Quote revision" value={detail.versionId} onChange={event => {
+            const selected = detail.versions.find(candidate => String(candidate.id) === event.target.value)
+            if (selected) window.location.hash = archiveLink(params, { version: selected.isCurrent ? null : String(selected.id) })
+          }}>
+            {detail.versions.map(item => <option value={item.id} key={item.id}>{revisionOptionLabel(item)}</option>)}
+          </select>
+          {(doc.createdUtc || doc.modifiedUtc) && <p className="pe-source-dates">
+            {doc.createdUtc && <span>Created {recordDate(doc.createdUtc)}</span>}
+            {doc.modifiedUtc && <span>Modified {recordDate(doc.modifiedUtc)}</span>}
+          </p>}
+        </div>
+        <div className="pe-revision-bar">
+          <button className="pe-view-revision" aria-expanded={showPreview} aria-controls={showPreview ? 'past-estimate-preview' : undefined}
+            onClick={() => setShowPreview(open => !open)}><FileText size={16} aria-hidden="true" />
+            {showPreview ? 'Close preview' : 'View revision'}</button>
+          <a className="pe-download" href={revisionPdfUrl(detail.id, detail.versionId, true)} download>
+            <Download size={16} aria-hidden="true" />Download PDF</a>
+        </div>
+      </>}
+    </header>
     {request.error ? <div className="qd-empty qd-table-card" role="alert">{request.error}<button className="qd-secondary-button" onClick={request.retry}>Retry</button></div>
       : !detail || !doc ? <div className="qd-empty qd-table-card" role="status">Loading quote details…</div>
       : <>
-        <section className="qd-table-card pe-card">
-          <div className="pe-header">
-            <div><h2 ref={heading} tabIndex={-1}>Quote #{doc.quoteNumber}{revision && <small> · {revision}</small>}</h2><p>{doc.customer}</p></div>
-            <label className="pe-version"><span>Quote revision</span><select value={detail.versionId} onChange={event => {
-              const selected = detail.versions.find(candidate => String(candidate.id) === event.target.value)
-              if (selected) window.location.hash = archiveLink(params, { version: selected.isCurrent ? null : String(selected.id) })
-            }}>
-              {detail.versions.map(item => <option value={item.id} key={item.id}>{revisionOptionLabel(item)}</option>)}
-            </select></label>
-          </div>
-          <Fields entries={[
-            ['Outcome', doc.outcome], ['Quote total', money(doc.total, doc.totalCurrency)], ['RFQ / reference', doc.rfqReference],
-            ['Salesperson', doc.salesPerson], ['Customer contact', doc.contact], ['Assigned estimator', doc.estimator],
-          ]} />
-          <div className="pe-document-actions">
-            <button className="qd-secondary-button" aria-expanded={showPreview} aria-controls={showPreview ? 'past-estimate-preview' : undefined}
-              onClick={() => setShowPreview(open => !open)}><FileText size={15} aria-hidden="true" />
-              {showPreview ? 'Close preview' : 'View revision'}</button>
-            <a className="pe-download" href={revisionPdfUrl(detail.id, detail.versionId, true)} download>
-              <Download size={15} aria-hidden="true" />Download PDF</a>
-          </div>
-        </section>
-        {showPreview && <RevisionPreview key={detail.versionId} url={revisionPdfUrl(detail.id, detail.versionId)}
+        {showPreview && <RevisionPreview key={`preview-${detail.versionId}`} url={revisionPdfUrl(detail.id, detail.versionId)}
           title={`Quote ${doc.quoteNumber}${revision ? ' · ' + revision : ''} PDF preview`} />}
-        <section className="qd-table-card pe-card"><h3>Quote dates</h3>
-          <Fields entries={[
-            ['RFQ received', dateLabel(doc.receivedDate)], ['Assigned to estimating', dateLabel(doc.assignedDate)],
-            ['Estimating completed', dateLabel(doc.completedDate)], ['RFQ due', dateLabel(doc.dueDate)],
-            ['Quoted', dateLabel(doc.quotedDate)], ['Closed', dateLabel(doc.closedDate)], ['Expiration', dateLabel(doc.expirationDate)],
-          ]} />
-        </section>
-        <section className="qd-table-card"><h3 className="pe-table-title">Quoted parts</h3>
-          {!doc.parts.length ? <p className="pe-empty">No part lines recorded.</p> : <div className="qd-table-scroll">
-            <table className="qd-table pe-lines" aria-label="Quoted parts"><thead><tr>
-              {['Part / revision', 'Description', 'Lead time', 'Quantity', 'Unit price', 'Line total', 'Quantity pricing'].map(label => <th scope="col" key={label}>{label}</th>)}
-            </tr></thead><tbody>{doc.parts.map(part => <tr key={part.id}>
-              <th scope="row">{part.number || '—'}{part.revision && <small className="pe-secondary" title="Linked item revision at the time Arda captured this quote">Linked rev {part.revision}</small>}</th>
-              <td className="pe-description">{part.description || '—'}</td><td>{part.leadTime || '—'}</td>
-              <td>{part.quantity ?? '—'}{part.unit && <small className="pe-secondary">{part.unit}</small>}</td><td>{money(part.unitPrice, doc.currency)}</td>
-              <td>{money(part.total, doc.currency)}</td><td>{part.tiers.length ? <ul className="pe-tiers" aria-label="Quantity and unit price">{part.tiers.map((tier, index) =>
-                <li key={index}>{tier.quantity ?? '—'} @ {money(tier.unitPrice, doc.currency)}
-                  {tier.showOnPdf === false && <small className="pe-secondary">Hidden on quote PDF</small>}
-                </li>)}</ul> : '—'}</td>
-            </tr>)}</tbody></table>
-          </div>}
-        </section>
-        <section className="qd-table-card"><h3 className="pe-table-title">Additional fees</h3>
-          {!doc.fees.length ? <p className="pe-empty">No fee lines recorded.</p> : <div className="qd-table-scroll">
-            <table className="qd-table pe-lines" aria-label="Additional fees"><thead><tr>
-              {['Fee', 'Description', 'Applies to', 'Quantity', 'Unit price', 'Line total'].map(label => <th scope="col" key={label}>{label}</th>)}
-            </tr></thead><tbody>{doc.fees.map(fee => <tr key={fee.id}>
-              <th scope="row">{fee.name || '—'}</th><td className="pe-description">{fee.description || '—'}</td>
-              <td>{fee.partLineId ? doc.parts.find(part => part.id === fee.partLineId)?.number || fee.partLineId : 'Quote'}</td>
-              <td>{fee.quantity ?? '—'}</td><td>{money(fee.unitPrice, doc.currency)}</td><td>{money(fee.total, doc.currency)}</td>
-            </tr>)}</tbody></table></div>}
-        </section>
-        <section className="qd-table-card pe-card"><h3>Note to customer</h3>
-          <p className="pe-notes">{doc.customerNotes || 'No customer note recorded.'}</p>
-        </section>
-        <PastEstimateRevisionFiles quoteId={detail.id} />
+        <div className="pe-record-columns" key={detail.versionId}>
+          <div className="pe-record-stack">
+            <RecordSection title="Details"><dl className="pe-record-fields">
+              <Field label="Customer" value={doc.customer} />
+              <Field label="Status" value={doc.outcome && <Status value={doc.outcome} />} />
+              <Field label="Currency" value={doc.currency} />
+              <Field label="Priority" value={doc.priority} />
+              <Field label="Salesperson" value={doc.salesPerson} />
+              <Field label="Customer contact" value={doc.contact} />
+            </dl></RecordSection>
+            <PastEstimatePricing doc={doc} />
+            {doc.customerNotes && <RecordSection title="Note to customer"><p className="pe-notes">{doc.customerNotes}</p></RecordSection>}
+          </div>
+          <div className="pe-record-stack">
+            <RecordSection title="Deliverables timeline"><dl className="pe-record-fields">
+              <Field label="Quoted" value={recordDate(doc.quotedDate)} />
+              <Field label="Closed" value={recordDate(doc.closedDate)} />
+              <Field label="Expiration" value={recordDate(doc.expirationDate)} />
+            </dl></RecordSection>
+            <RecordSection title="RFQ & estimating"><dl className="pe-record-fields pe-record-list">
+              <Field label="RFQ reference" value={doc.rfqReference} />
+              <Field label="Estimator" value={doc.estimator} />
+              <Field label="RFQ received" value={recordDate(doc.receivedDate)} />
+              <Field label="Assigned to estimating" value={recordDate(doc.assignedDate)} />
+              <Field label="Estimating completed" value={recordDate(doc.completedDate)} />
+              <Field label="RFQ due" value={recordDate(doc.dueDate)} />
+            </dl></RecordSection>
+            <PastEstimateRevisionFiles quoteId={detail.id} />
+          </div>
+        </div>
         {canUpload && <RevisionImport sourceId={detail.id} onImported={request.refresh} />}
       </>}
   </section>

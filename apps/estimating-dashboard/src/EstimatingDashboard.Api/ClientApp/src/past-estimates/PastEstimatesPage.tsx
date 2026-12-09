@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, Search, X } from 'lucide-react'
 import { archiveLink, dateLabel, money, type ArchiveFilters, type ArchiveList } from './archive'
 import { useArchiveRequest } from './useArchiveRequest'
 import PastEstimateDetail from './PastEstimateDetail'
 import RevisionImport from './RevisionImport'
+import ArchiveProgressIndicator from '../ArchiveProgressIndicator'
 import './past-estimates.css'
 
 const filters = [
@@ -13,8 +14,10 @@ const filters = [
   ['salesPerson', 'Salesperson', 'salesPeople'],
 ] as const
 
-export default function PastEstimatesPage({ canUpload }: { canUpload: boolean }) {
+export default function PastEstimatesPage({ canUpload, accountKey }: { canUpload: boolean; accountKey: string }) {
   const [hash, setHash] = useState(window.location.hash)
+  const [captureRevision, setCaptureRevision] = useState(0)
+  const captured = useCallback(() => setCaptureRevision(value => value + 1), [])
   useEffect(() => {
     const update = () => setHash(window.location.hash)
     window.addEventListener('hashchange', update)
@@ -27,18 +30,18 @@ export default function PastEstimatesPage({ canUpload }: { canUpload: boolean })
     window.history.replaceState(null, '', next)
     setHash(next)
   }
-  return quote
+  return <><ArchiveProgressIndicator endpoint="/api/past-estimates/progress" accountKey={accountKey} onCaptureChange={captured} />{quote
     ? <PastEstimateDetail key={quote} params={params} quote={quote} canUpload={canUpload} />
-    : <><ArchiveResults params={params} change={changeFilters} />{canUpload && <RevisionImport />}</>
+    : <><ArchiveResults params={params} change={changeFilters} captureRevision={captureRevision} />{canUpload && <RevisionImport onImported={captured} />}</>}</>
 }
 
-function ArchiveResults({ params, change }: { params: URLSearchParams; change: (values: Record<string, string | null>) => void }) {
-  const options = useArchiveRequest<ArchiveFilters>('/api/past-estimates/filters')
+function ArchiveResults({ params, change, captureRevision }: { params: URLSearchParams; change: (values: Record<string, string | null>) => void; captureRevision: number }) {
+  const options = useArchiveRequest<ArchiveFilters>('/api/past-estimates/filters', 0, captureRevision)
   const [from, to] = ['dueFrom', 'dueTo'].map(key => params.get(key) ?? '')
   const badRange = Boolean(from && to && from > to)
   const query = new URLSearchParams(params)
   query.set('pageSize', '25')
-  const list = useArchiveRequest<ArchiveList>(badRange ? null : '/api/past-estimates?' + query.toString(), 200)
+  const list = useArchiveRequest<ArchiveList>(badRange ? null : '/api/past-estimates?' + query.toString(), 200, captureRevision)
   const search = params.get('search') ?? ''
   const data = list.data
   const lastPage = data ? Math.max(1, Math.ceil(data.totalCount / data.pageSize)) : 1
@@ -88,7 +91,7 @@ function ArchiveResults({ params, change }: { params: URLSearchParams; change: (
             </tr>
           })}</tbody>
         </table></div>}
-      {data && lastPage > 1 && <nav className="qd-pagination" aria-label="Past estimate pages">
+      {data && (lastPage > 1 || data.page > 1) && <nav className="qd-pagination" aria-label="Past estimate pages">
         <span>Page {data.page} of {lastPage.toLocaleString()}</span>
         <button disabled={data.page <= 1} onClick={() => change({ page: String(data.page - 1) })}><ChevronLeft size={16} />Previous</button>
         <button disabled={data.page >= lastPage} onClick={() => change({ page: String(data.page + 1) })}>Next<ChevronRight size={16} /></button>

@@ -48,16 +48,45 @@ retaining their existing module access. Existing role defaults, including Admin,
 this new permission automatically. Excel backup and structured revision import also require
 the existing Estimating settings administrator permission.
 
-Startup creates the additive `PastEstimateVersions` and `PastEstimateRevisionFiles` tables and
+Startup creates the additive `PastEstimateVersions`, `PastEstimateRevisionFiles`, and `PastEstimateSyncProgress` tables and
 adds `FulcrumQuoteSyncRuns.FullArchiveSourceCount` in the existing ProjectTracker database.
 The normal application's existing reader/writer/DDL permissions cover this update; no separate
 EF migration command or new database is required. Include the archive in normal SQL backups.
 
 The archive fills in the background after full Fulcrum quote pulls. Initial capture may span
-multiple scheduled runs; the Admin Console's **Past Estimates backup** panel shows stored and
-last-full-pull counts. A healthy deployment does not establish that archive capture is complete.
+multiple scheduled runs. A healthy deployment does not establish that archive capture is complete.
 Saved historical revisions can be imported separately; newly captured data does not recreate
 source history that Fulcrum did not return.
+
+## Live Fulcrum progress
+
+Past Estimates, Admin Console integrations, and the **Past Estimates backup** panel display
+saved progress without a page refresh. The indicator distinguishes pulling quotes, waiting for
+archive capture, loading, completion, partial completion, failure, and interruption. It shows
+the stored quote count, this run's ready/total counts, failed captures, last successful capture,
+and next planned scheduled pull. A successful unchanged archive check counts as ready; it
+does not mean a new record was inserted. Completion requires successful traversal of the
+entire pull, including records that could not be mapped, rather than equal coverage totals.
+
+The integrations panel also shows the latest attempt for Estimating quotes, Project Tracker,
+and Quality shipments. These are separate module attempts, not a single combined job.
+Finishing the module pull requests does not establish that archive capture has finished.
+Module activity uses the additive `FulcrumSyncActivities` table in the shared database,
+created when tracking first runs. No separate subcontracting module is required.
+
+The UI polls read-only progress endpoints every five seconds after the previous request
+settles. Requests time out after fifteen seconds and retry automatically. Unavailable or
+stale progress is shown as unconfirmed; the UI does not retain a misleading success message.
+New captures refresh archive results and filter choices while preserving the selected quote,
+search, filters, and open import form. Reopening a page reads the saved job status again.
+After an interruption, the next full pull retries outstanding archive records using existing
+saved checkpoints; restarting a page does not start another Fulcrum pull.
+
+`GET /api/past-estimates/progress` and `GET /api/fulcrum-sync/progress` require existing
+Estimating module access plus either View Past Estimates or the Estimating settings
+administrator permission. Responses contain aggregate counts and fixed status messages,
+not credentials or upstream error bodies. Archive contents and exports retain their
+separate permissions.
 
 ## Verification boundary
 
