@@ -21,7 +21,8 @@ internal static class PastEstimateWorkbook
             "Shipping method", "Payment terms", "Terms and conditions", "Subtotal", "Discount", "Tax",
             "Itemized pricing visible", "Total visible");
         var parts = new Sheets(book, "Parts", "Source ID", "Version ID", "Line ID", "Part number",
-            "Linked part revision", "Description", "Lead time", "Unit", "Quantity", "Unit price", "Total", "Currency");
+            "Linked part revision", "Description", "Lead time", "Unit", "Quantity", "Unit price", "Total", "Currency",
+            "Base tier quantity", "Base tier unit price", "Base tier shown on quote PDF");
         var tiers = new Sheets(book, "Quantity Pricing", "Source ID", "Version ID", "Line ID",
             "Part number", "Quantity", "Unit price", "Currency", "Show on quote PDF");
         var fees = new Sheets(book, "Charges", "Source ID", "Version ID", "Fee ID", "Name", "Description",
@@ -51,7 +52,8 @@ internal static class PastEstimateWorkbook
                 foreach (var part in doc.Parts)
                 {
                     parts.Add(version.SourceId, version.Id, part.Id, part.Number, part.Revision, part.Description,
-                        part.LeadTime, part.Unit, part.Quantity, part.UnitPrice, part.Total, doc.Currency);
+                        part.LeadTime, part.Unit, part.Quantity, part.UnitPrice, part.Total, doc.Currency,
+                        part.BaseTier?.Quantity, part.BaseTier?.UnitPrice, part.BaseTier?.ShowOnPdf);
                     foreach (var tier in part.Tiers)
                         tiers.Add(version.SourceId, version.Id, part.Id, part.Number, tier.Quantity,
                             tier.UnitPrice, doc.Currency, tier.ShowOnPdf);

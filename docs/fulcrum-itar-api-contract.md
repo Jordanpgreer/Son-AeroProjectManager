@@ -40,12 +40,13 @@ read-only in Fulcrum; the public credential stays on the Arda server.
 | Components | `POST /api/items/{itemId}/routing/input-items/list` | `requires` uses `valueTypeUnits`; `creates` uses its reciprocal; `make` and `makeOrBuy` recurse |
 | Material definitions/nesting | `POST /api/items/{itemId}/routing/input-materials/list` | Retain material specification, dimensions, costing method and nesting; unresolved purchasing units/cost require review |
 
-The current `QuotePartLineItemDto` has no quote-specific price-break array, and
-there is no quote-specific price-break endpoint in the published schema. Arda
-does not substitute unrelated item/catalog sales-price tiers. It imports the
-line quantity, accepts an additive `priceBreaks` array if Fulcrum later exposes
-one, and otherwise clearly warns users to verify suggested quantities against
-the Fulcrum Pricing panel.
+The December 9, 2026 ITAR schema defines `QuotePartLineItemDto.priceBreaks`
+as the line's stored tiers in ascending quantity order. The first tier supplies
+the base price. On Past Estimates, the item row shows the actual quoted quantity
+and unit price. For a multi-tier schedule, Arda identifies the base rate
+separately and counts only subsequent tiers as additional price breaks. For
+example, a quote for four pieces can have a single stored tier starting at one
+piece. That quote has no additional price breaks. [Fulcrum ITAR OpenAPI schema](https://api.fulcrumpro.us/swagger/v1/swagger.json)
 
 Fixed setup/labor times remain per-lot; per-unit times remain per-unit;
 `unitsPerHour` converts to `60 / value` minutes per unit. Machine times are

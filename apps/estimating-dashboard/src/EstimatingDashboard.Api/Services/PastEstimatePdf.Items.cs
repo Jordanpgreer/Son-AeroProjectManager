@@ -54,7 +54,8 @@ internal static partial class PastEstimatePdf
             foreach (var part in quote.Parts)
             {
                 string name = string.Join(" - ", new[] { part.Number, part.Revision }.Where(s => !string.IsNullOrWhiteSpace(s)));
-                var breaks = showPrices ? part.Tiers.Where(t => t.ShowOnPdf == true && t.Quantity.HasValue && t.UnitPrice.HasValue)
+                var pricing = part.BaseTier is { } baseTier ? part.Tiers.Prepend(baseTier) : part.Tiers;
+                var breaks = showPrices ? pricing.Where(t => t.ShowOnPdf == true && t.Quantity.HasValue && t.UnitPrice.HasValue)
                     .Select(t => $"Qty {Quantity(t.Quantity)}  ·  {Money(t.UnitPrice, quote.Currency)} each").ToArray() : [];
                 yield return new(name, part.Description, part.LeadTime, breaks, Money(part.UnitPrice, quote.Currency),
                     Quantity(part.Quantity), part.Unit, Money(part.Total, quote.Currency));

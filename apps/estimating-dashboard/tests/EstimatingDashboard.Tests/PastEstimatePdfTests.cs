@@ -43,6 +43,11 @@ public sealed class PastEstimatePdfTests
         await db.Database.EnsureCreatedAsync();
         var prior = Version("Initial", false);
         var current = Version("Rev B", true);
+        current.RevisionDate = null;
+        var raw = Quote with { Revision = "Rev B", Parts = [
+            Part with { Tiers = [new(1, 219.27m, true)] },
+            Part with { Id = "p2", Tiers = [new(1, 235m, false), new(30, 219.27m, true)] }] };
+        current.DocumentJson = JsonSerializer.Serialize(raw);
         db.AddRange(prior, current);
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
@@ -75,8 +80,13 @@ public sealed class PastEstimatePdfTests
         Assert.Single(first.Pages);
         var attachment = await Get("fixture", "?download=true");
         Assert.StartsWith("attachment;", attachment.Headers.ContentDisposition.ToString());
-        using var latest = PdfReader.Open(attachment.Body, PdfDocumentOpenMode.Import);
+        using var latest = PdfReader.Open(attachment.Body, PdfDocumentOpenMode.Modify);
         Assert.Equal("Quote 4820 · Rev B", latest.Info.Title);
+        var expected = raw with { Parts = [raw.Parts[0],
+            raw.Parts[1] with { Tiers = [new(30, 219.27m, true)] }] };
+        using var expectedPdf = PdfReader.Open(new MemoryStream(PastEstimatePdf.Build(current, expected)), PdfDocumentOpenMode.Modify);
+        Assert.Equal(expectedPdf.Pages[0].Contents.CreateSingleContent().Stream.UnfilteredValue,
+            latest.Pages[0].Contents.CreateSingleContent().Stream.UnfilteredValue);
         Assert.Empty(db.ChangeTracker.Entries());
         Assert.Empty(await db.PastEstimateRevisionFiles.ToListAsync());
     }

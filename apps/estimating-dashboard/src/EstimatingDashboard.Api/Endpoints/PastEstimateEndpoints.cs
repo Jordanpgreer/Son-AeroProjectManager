@@ -28,6 +28,14 @@ public static class PastEstimateEndpoints
                 estimator, salesPerson, dueFrom, dueTo, page ?? 1, pageSize ?? 50, ct));
         }).RequireAuthorization(EstimatingPolicies.ViewPastEstimates);
 
+        archive.MapGet("/summary", async (EstimatingAccessDbContext db, string? search, string? customer,
+            string? estimator, string? salesPerson, DateTime? dueFrom, DateTime? dueTo, CancellationToken ct) =>
+        {
+            if (dueFrom?.Date > dueTo?.Date) return Results.BadRequest();
+            return Results.Ok(await PastEstimateQueries.SummaryAsync(db, search, customer, estimator, salesPerson,
+                dueFrom, dueTo, ct));
+        }).RequireAuthorization(EstimatingPolicies.ViewPastEstimates);
+
         archive.MapGet("/filters", async (EstimatingAccessDbContext db, CancellationToken ct) =>
             Results.Ok(await PastEstimateQueries.FiltersAsync(db, ct)))
             .RequireAuthorization(EstimatingPolicies.ViewPastEstimates);

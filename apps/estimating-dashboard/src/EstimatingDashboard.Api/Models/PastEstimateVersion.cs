@@ -47,7 +47,8 @@ public sealed record PastEstimatePresentation(string? SellerName = null, string?
 
 public sealed record PastEstimatePart(string Id, string? Number, string? Revision, string? Description,
     string? LeadTime, string? Unit, decimal? Quantity, decimal? UnitPrice, decimal? Total,
-    IReadOnlyList<PastEstimateTier> Tiers);
+    IReadOnlyList<PastEstimateTier> Tiers,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] PastEstimateTier? BaseTier = null);
 public sealed record PastEstimateTier(decimal? Quantity, decimal? UnitPrice, bool? ShowOnPdf = null);
 public sealed record PastEstimateFee(string Id, string? Name, string? Description, decimal? Quantity,
     decimal? UnitPrice, decimal? Total, string? PartLineId);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { estimatingPermissions } from '../src/authorization.ts'
 import { canViewEstimatingPage, firstAccessibleEstimatingPage, pageFromHash } from '../src/estimatingNavigation.ts'
-import { archiveLink, dateLabel, money, revisionOptionLabel, revisionPdfUrl } from '../src/past-estimates/archive.ts'
+import { archiveLink, dateLabel, money, revisionOptions, revisionPdfUrl, type ArchiveVersion } from '../src/past-estimates/archive.ts'
 
 test('Past Estimates is addressable with its own access permission', () => {
   const url = '#/past-estimates?quote=A4820&version=1'
@@ -34,14 +34,25 @@ test('preview and download are pinned to the selected version, including latest'
   assert.notEqual(revisionPdfUrl('source/1', 18), preview)
 })
 
-test('imported revisions display their original date even when imported years later', () => {
-  assert.equal(revisionOptionLabel({ id: 15, label: 'Initial', sourceRevision: 'Initial', isCurrent: false,
-    capturedUtc: '2026-12-09T10:00:00Z', revisionDate: '2020-01-18' }, 1), 'Initial · 01/18/2020')
+const archivedVersion: ArchiveVersion = { id: 15, label: 'Arda capture', sourceRevision: 'Initial', isCurrent: false,
+  isFinal: false, capturedUtc: '2026-12-09T10:00:00Z', revisionDate: '2020-01-18' }
+
+test('the current quote label reflects closure and preserves source dates and revision codes', () => {
+  const current = { ...archivedVersion, id: 16, sourceRevision: 'A', isCurrent: true }
+  assert.equal(revisionOptions([current])[0].label, 'Latest · Rev A · 01/18/2020')
+  assert.deepEqual(revisionOptions([{ ...current, isFinal: true, sourceRevision: '2' }, archivedVersion]).map(o => o.label),
+    ['Final · Rev 2 · 01/18/2020', 'Initial · 01/18/2020'])
+  assert.equal(revisionOptions([{ ...current, sourceRevision: 'Rev B' }])[0].label, 'Latest · Rev B · 01/18/2020')
 })
 
-test('saved versions stay distinguishable without exposing sync timestamps', () => {
-  const version = { id: 19, label: 'Arda capture', sourceRevision: null, isCurrent: false, capturedUtc: '2026-12-09T10:00:00Z' }
-  assert.equal(revisionOptionLabel(version, 1), 'Saved version 1')
-  assert.equal(revisionOptionLabel({ ...version, sourceRevision: 'Rev A' }, 2), 'Rev A · Saved version 2')
-  assert.equal(revisionOptionLabel({ ...version, isCurrent: true }, 3), 'Current version')
+test('partial records never invent revision identifiers or substitute the sync date', () => {
+  const blank = { ...archivedVersion, sourceRevision: null, revisionDate: null }
+  assert.equal(revisionOptions([blank])[0].label, 'Saved version 1')
+  assert.equal(revisionOptions([{ ...blank, isCurrent: true, isFinal: true }])[0].label, 'Final')
+  assert.equal(revisionOptions([{ ...archivedVersion, sourceRevision: null, isCurrent: true }])[0].label, 'Latest · 01/18/2020')
+})
+
+test('separate captures of the same historical revision remain distinguishable', () => {
+  const labels = revisionOptions([archivedVersion, { ...archivedVersion, id: 14 }]).map(o => o.label)
+  assert.deepEqual(labels, ['Initial · 01/18/2020 · Saved version 2', 'Initial · 01/18/2020 · Saved version 1'])
 })

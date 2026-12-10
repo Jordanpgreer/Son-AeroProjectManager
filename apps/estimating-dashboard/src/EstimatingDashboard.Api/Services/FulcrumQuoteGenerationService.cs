@@ -2,6 +2,7 @@ using System.Text.Json;
 using EstimatingDashboard.Api.Auth;
 using EstimatingDashboard.Api.Data;
 using EstimatingDashboard.Api.Dtos;
+using EstimatingDashboard.Api.Models;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -38,7 +39,7 @@ internal sealed class FulcrumQuoteGenerationService(EstimatingAccessDbContext db
             var rep = CustomText(quote, options.Value.CustomFields.EstimatingRep, "Estimator");
             if (!EstimatingEstimatorIdentity.MatchesUnambiguously(rep, estimators.Append(rep), access))
                 throw new EstimatingQuoteWorkflowForbiddenException();
-            if (Text(quote, "status").ToLowerInvariant() is "won" or "lost" or "cancelled"
+            if (FulcrumQuoteStatuses.IsTerminal(Text(quote, "status"))
                 || !string.IsNullOrWhiteSpace(CustomText(quote, options.Value.CustomFields.EstimatingCompletionDate, "Estimating Complete Date")))
                 throw new InvalidOperationException("This Fulcrum quote is no longer active for estimating. Refresh your quotes.");
             var lines = await client.ListAsync($"api/quotes/{quoteId}/part-line-items/list", false, cancellationToken);

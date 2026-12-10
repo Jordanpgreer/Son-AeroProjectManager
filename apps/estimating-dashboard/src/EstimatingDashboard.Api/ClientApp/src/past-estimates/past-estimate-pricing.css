@@ -3,24 +3,25 @@
   overflow: hidden;
   color: var(--ink);
   background: var(--pe-paper, var(--surface));
-  border: 1px solid var(--line-2);
+  border: 1px solid var(--pe-stroke, var(--line-2));
   border-radius: var(--r-md);
 }
 .pe-pricing h3 {
   margin: 0;
   padding: 11px 16px;
   background: var(--pe-section-head, var(--surface-2));
-  font-size: 18px;
+  border-bottom: 1px solid var(--pe-stroke, var(--line));
+  font-size: 17px;
   line-height: 1.4;
 }
 
-.pe-pricing-scroll { max-width: 100%; padding: 8px 10px 0; overflow-x: auto; }
+.pe-pricing-scroll { max-width: 100%; padding: 10px 14px 0; overflow-x: auto; }
 .pe-pricing-scroll:focus-visible { outline: 2px solid var(--steel); outline-offset: -2px; }
 .pe-pricing table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.4; }
-.pe-pricing-ledger { min-width: 26rem; }
+.pe-pricing table.pe-pricing-ledger { min-width: 26rem; border-collapse: separate; border-spacing: 0 4px; }
 .pe-pricing :is(th, td) {
   padding: 10px 7px;
-  border-bottom: 1px solid var(--line);
+  border-bottom: 1px solid var(--pe-stroke, var(--line));
   text-align: left;
   vertical-align: top;
   overflow-wrap: anywhere;
@@ -28,10 +29,24 @@
 .pe-pricing thead th {
   padding-block: 6px;
   color: var(--ink-2);
-  background: var(--pe-table-head, var(--surface-2));
+  background: var(--pe-paper, var(--surface));
   white-space: nowrap;
-  font-weight: 600;
+  font-weight: 550;
   font-size: 13px;
+}
+.pe-pricing-ledger > thead > tr > th,
+.pe-pricing-ledger > tbody > tr:not(.pe-pricing-tiers) > :is(td, th) {
+  border-top: 1px solid var(--pe-stroke, var(--line));
+}
+.pe-pricing-ledger > :is(thead, tbody) > tr:not(.pe-pricing-tiers) > :first-child { border-left: 1px solid var(--pe-stroke, var(--line)); border-radius: 5px 0 0 5px; }
+.pe-pricing-ledger > :is(thead, tbody) > tr:not(.pe-pricing-tiers) > :last-child { border-right: 1px solid var(--pe-stroke, var(--line)); border-radius: 0 5px 5px 0; }
+.pe-pricing-ledger > tbody > tr > th.pe-pricing-group {
+  padding: 3px 9px;
+  background: var(--pe-table-head, var(--surface-2));
+  color: var(--ink-2);
+  border-radius: 5px;
+  font-size: 12px;
+  font-weight: 550;
 }
 .pe-pricing .pe-pricing-index {
   width: 1%;
@@ -45,9 +60,9 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.pe-pricing-ledger > thead > tr > .pe-pricing-num { width: 1%; }
+.pe-pricing-ledger > thead > tr > .pe-pricing-num { width: 13%; }
 .pe-pricing .pe-pricing-name { font-weight: 650; }
-.pe-pricing .pe-pricing-fee { font-weight: 450; }
+.pe-pricing .pe-pricing-fee { font-weight: 600; }
 .pe-pricing-name p, .pe-pricing-fee p, .pe-part-description {
   margin: 2px 0 0;
   font-size: 13px;
@@ -81,26 +96,61 @@
   font-weight: 550;
   cursor: pointer;
 }
-.pe-pricing-toggle:hover, .pe-pricing-fee-toggle:hover { text-decoration: underline; }
-.pe-pricing-tiers > td { padding: 0 10px 12px 28px; }
-.pe-pricing-tiers table { font-size: 13px; }
-.pe-pricing-tiers caption { padding: 4px 0 8px; font-weight: 600; text-align: left; }
-.pe-pricing-tiers :is(td, th) { padding: 5px 8px; }
-.pe-pricing-tiers tbody th { font-weight: 450; }
+.pe-pricing-toggle {
+  gap: 5px;
+  margin-top: 6px;
+  padding: 2px 7px 2px 4px;
+  border: 1px solid var(--pe-stroke, var(--line-2));
+  border-radius: 4px;
+  color: var(--steel-700);
+  background: var(--pe-paper, var(--surface));
+}
+.pe-pricing-toggle span { padding-left: 5px; border-left: 1px solid var(--pe-stroke, var(--line-2)); font-variant-numeric: tabular-nums; }
+.pe-pricing-toggle:hover, .pe-pricing-toggle[aria-expanded='true'] { background: var(--steel-tint); border-color: var(--steel-tint-2); }
+.pe-pricing-toggle:focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
+.pe-pricing-fee-toggle:hover { text-decoration: underline; }
+.pe-pricing-tiers > td { padding: 0 5px 6px 24px; border: 0; }
+.pe-pricing-breaks {
+  width: min(100%, 22rem);
+  overflow: auto;
+  border-left: 2px solid var(--steel-tint-2);
+  padding: 2px 6px;
+  background: var(--pe-table-head, var(--surface-2));
+}
+.pe-pricing-breaks table { font-size: 13px; }
+.pe-pricing-breaks :is(td, th) { padding: 4px 8px; }
+.pe-pricing-breaks thead th { color: var(--muted); font-size: 12px; background: transparent; }
+.pe-pricing-breaks tbody th { font-weight: 450; }
+.pe-pricing-breaks tbody tr:last-child > * { border: 0; }
+.pe-pricing-breaks tr > :last-child { padding-left: 16px; }
+.pe-break-price { font-weight: 600; }
+.pe-break-base { margin-right: 6px; color: var(--muted); font-size: 11px; font-weight: 500; }
+.pe-break-visibility { color: var(--muted); font-size: 12px; }
 .pe-pricing-hidden { display: inline-flex; gap: 5px; align-items: center; }
-.pe-pricing td.pe-pricing-fee-heading { padding: 5px 6px; color: var(--ink-2); font-size: 13px; }
-.pe-pricing-fee-toggle { color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.pe-pricing-ledger > tbody > tr > th.pe-pricing-fee-heading { padding-block: 0; }
+.pe-pricing-fee-toggle { min-height: 24px; color: var(--ink-2); font-size: 12px; }
 .pe-pricing-fee-heading small { display: inline; margin-left: 8px; }
 .pe-pricing-empty { color: var(--muted); }
-.pe-pricing-totals { margin: 0; font-variant-numeric: tabular-nums; }
-.pe-pricing-totals div { display: flex; align-items: baseline; justify-content: end; gap: 24px; padding: 8px 17px; }
+.pe-pricing-totals {
+  display: grid;
+  grid-template-columns: minmax(5.5em, auto) minmax(7em, auto);
+  align-items: baseline;
+  justify-content: end;
+  gap: 3px 20px;
+  margin: 6px 14px 0;
+  padding: 10px 8px 15px;
+  border-top: 1px solid var(--pe-stroke, var(--line));
+  font-variant-numeric: tabular-nums;
+}
+.pe-pricing-totals div { display: contents; }
 .pe-pricing-totals dt { color: var(--ink-2); font-size: 14px; }
 .pe-pricing-totals dd { min-width: 7.5ch; margin: 0; text-align: right; }
-.pe-pricing-totals div:last-child { padding-block: 10px; background: var(--pe-total-band, var(--surface-3)); }
-.pe-pricing-totals div:last-child dt { color: var(--ink); text-transform: uppercase; font-weight: 650; }
-.pe-pricing-totals div:last-child dd { font-size: 19px; font-weight: 700; }
+.pe-pricing-totals div:last-child dt { color: var(--ink); font-weight: 650; }
+.pe-pricing-totals div:last-child dd { font-size: 16px; font-weight: 650; }
 
 @media (max-width: 640px) {
   .pe-pricing-scroll { padding-inline: 6px; }
   .pe-pricing :is(th, td) { padding-inline: 5px; }
+  .pe-pricing-breaks { max-width: min(20rem, 80vw); }
+  .pe-pricing-toggle { min-height: 30px; }
 }

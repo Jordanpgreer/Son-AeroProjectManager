@@ -103,7 +103,8 @@ internal static class PastEstimateRevisionImport
             if (part is null || string.IsNullOrWhiteSpace(part.Id) || !partIds.Add(part.Id)
                 || string.IsNullOrWhiteSpace(part.Number) && string.IsNullOrWhiteSpace(part.Description))
                 throw Invalid("each part requires a unique id and a number or description");
-            if (part.Tiers is null || part.Tiers.Any(t => t is null || t.Quantity is null or <= 0 || t.UnitPrice is null))
+            if (part.BaseTier is { } baseTier && (baseTier.Quantity is null or <= 0 || baseTier.UnitPrice is null)
+                || part.Tiers is null || part.Tiers.Any(t => t is null || t.Quantity is null or <= 0 || t.UnitPrice is null))
                 throw Invalid("each part requires a tiers array with a quantity and unitPrice for each price break");
         }
         var fees = new HashSet<string>(StringComparer.Ordinal);

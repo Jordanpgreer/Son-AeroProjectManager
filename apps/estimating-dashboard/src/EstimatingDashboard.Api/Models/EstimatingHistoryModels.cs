@@ -208,6 +208,9 @@ public static class FulcrumQuoteStatuses
     public static bool IsPostEstimating(string? value) => Normalize(value) is
         Approved or WithSales or Sent or Won or Lost;
 
+    public static bool IsTerminal(string? value) => value?.Trim().ToLowerInvariant() is
+        "won" or "lost" or "cancelled" or "canceled";
+
     public static bool MatchesFilter(string? value, string? filter)
     {
         var normalizedValue = Normalize(value);

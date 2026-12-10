@@ -72,6 +72,9 @@ public sealed class PastEstimateArchiveTests
         Assert.Equal("B", part.Revision);
         Assert.Equal("18-20 Weeks", part.LeadTime);
         Assert.Equal(210m, part.Tiers.Last().UnitPrice);
+        var visible = Assert.Single((await PastEstimateQueries.DetailAsync(db, stored.SourceId, null, default))!.Document.Parts);
+        Assert.Equal(part.Tiers[0], visible.BaseTier);
+        Assert.Equal(part.Tiers[1], Assert.Single(visible.Tiers));
         Assert.Equal(700m, Assert.Single(doc.Fees).Total);
         Assert.Contains("00012", stored.SearchText);
         Assert.Null(stored.SourceRevision);

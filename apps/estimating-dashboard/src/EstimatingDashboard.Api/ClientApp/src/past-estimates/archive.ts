@@ -2,6 +2,9 @@ export interface PastEstimateRow {
   id: string
   quoteNumber: number
   customer: string | null
+  contact: string | null
+  contactEmail: string | null
+  priority: string | null
   estimator: string | null
   salesPerson: string | null
   outcome: string | null
@@ -31,6 +34,7 @@ export interface ArchiveVersion {
   label: string
   sourceRevision: string | null
   isCurrent: boolean
+  isFinal: boolean
   capturedUtc: string
   revisionDate?: string | null
 }
@@ -45,7 +49,14 @@ interface ArchivedPart {
   quantity: number | null
   unitPrice: number | null
   total: number | null
-  tiers: { quantity: number | null; unitPrice: number | null; showOnPdf?: boolean | null }[]
+  tiers: ArchivedPriceTier[]
+  baseTier?: ArchivedPriceTier | null
+}
+
+interface ArchivedPriceTier {
+  quantity: number | null
+  unitPrice: number | null
+  showOnPdf?: boolean | null
 }
 
 interface ArchivedFee {
@@ -118,11 +129,31 @@ export function revisionPdfUrl(sourceId: string, versionId: number, download = f
   return '/api/past-estimates/' + encodeURIComponent(sourceId) + '/revision.pdf?' + query
 }
 
-export function revisionOptionLabel(version: ArchiveVersion, position: number) {
-  if (version.revisionDate && version.sourceRevision) {
-    return [version.isCurrent ? 'Latest' : null, version.sourceRevision, dateLabel(version.revisionDate)].filter(Boolean).join(' · ')
+export function quoteRevisionName(value: string | null | undefined) {
+  const source = value?.trim() ?? ''
+  return /^(?:[A-Z]{1,3}|[a-z]{1,2}|[a-zA-Z]?\d+(?:[.-]\d+)*[a-zA-Z]?)$/.test(source) && source !== 'REV'
+    ? 'Rev ' + source : source
+}
+
+export function revisionOptions(versions: ArchiveVersion[]) {
+  const options = versions.map((version, index) => {
+    const marker = version.isCurrent ? (version.isFinal ? 'Final' : 'Latest') : ''
+    const position = versions.length - index
+    const name = quoteRevisionName(version.sourceRevision) || (marker ? '' : `Saved version ${position}`)
+    const date = version.revisionDate ? dateLabel(version.revisionDate) : ''
+    const label = [marker, name, date].filter(Boolean).join(' · ')
+    return { version, marker, name, date, label, position }
+  })
+  const labels = new Set<string>()
+  const repeated = new Set<string>()
+  for (const { label } of options) {
+    if (labels.has(label)) repeated.add(label)
+    labels.add(label)
   }
-  return [version.sourceRevision, version.isCurrent ? 'Current version' : `Saved version ${position}`].filter(Boolean).join(' · ')
+  return options.map(option => {
+    const distinction = repeated.has(option.label) ? `Saved version ${option.position}` : ''
+    return { ...option, distinction, label: [option.label, distinction].filter(Boolean).join(' · ') }
+  })
 }
 
 export function money(value: number | null, currency: string | null) {

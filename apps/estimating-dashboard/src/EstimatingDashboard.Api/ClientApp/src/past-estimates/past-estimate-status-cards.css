@@ -1,0 +1,84 @@
+.pe-status-overview { container: pe-status-overview / inline-size; }
+.pe-status-cards {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+@container pe-status-overview (max-width: 63rem) {
+  .pe-status-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@container pe-status-overview (max-width: 30rem) {
+  .pe-status-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.pe-status-card {
+  --pe-accent: var(--muted);
+  --pe-block: #657483;
+  display: grid;
+  grid-template-columns: 38px minmax(0, 1fr);
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 2px 9px;
+  min-width: 0;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+:is(.pe-status-card, .pe-status-chip)[data-outcome='Needs Approval'] { --pe-block: #7761ad; --pe-accent: light-dark(#6e5498, #c4abe5); }
+:is(.pe-status-card, .pe-status-chip)[data-outcome='Approved'] { --pe-block: #317ea5; --pe-accent: light-dark(#286d94, #91cde8); }
+:is(.pe-status-card, .pe-status-chip)[data-outcome='Sent'] { --pe-block: #60812e; --pe-accent: light-dark(#526e28, #b3d180); }
+:is(.pe-status-card, .pe-status-chip)[data-outcome='Won'] { --pe-block: #237456; --pe-accent: var(--done-700); }
+:is(.pe-status-card, .pe-status-chip)[data-outcome='Lost'] { --pe-block: #ad503c; --pe-accent: light-dark(#9c4837, #efa69a); }
+
+.pe-status-card:hover { border-color: var(--pe-accent); }
+.pe-status-card[aria-pressed='true'] {
+  border-color: var(--pe-accent);
+  background: color-mix(in srgb, var(--pe-accent) 9%, var(--surface));
+  box-shadow: inset 0 -3px var(--pe-accent);
+}
+.pe-status-card:focus-visible { outline: 2px solid var(--steel); outline-offset: 2px; }
+.pe-status-card-label {
+  align-self: end;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+.pe-status-card-icon {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: center;
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--r-sm);
+  color: white;
+  background: var(--pe-block);
+}
+.pe-status-card-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 6px;
+  font-variant-numeric: tabular-nums;
+}
+.pe-status-card-count { font-size: 16px; font-weight: 650; line-height: 1.2; }
+.pe-status-card-totals {
+  display: grid;
+  margin-inline-start: auto;
+  text-align: end;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.pe-status-card-error { margin: 8px 0 0; color: var(--ink-2); font-size: 13px; }

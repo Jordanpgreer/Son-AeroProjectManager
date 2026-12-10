@@ -6,6 +6,23 @@ import './past-estimate-pricing.css'
 type QuoteDocument = ArchiveDetail['document']
 type Part = QuoteDocument['parts'][number]
 
+function PriceBreakRow({ tier, currency, showItemPrices, base = false }: {
+  tier: Part['tiers'][number]
+  currency: string | null
+  showItemPrices?: boolean | null
+  base?: boolean
+}) {
+  return <tr>
+    <th scope="row" className="pe-pricing-num">
+      {base && <span className="pe-break-base">Base rate</span>}{tier.quantity ?? '—'}
+    </th>
+    <td className="pe-pricing-num pe-break-price">{money(tier.unitPrice, currency)}</td>
+    <td className="pe-break-visibility">{showItemPrices === false || tier.showOnPdf === false
+      ? <span className="pe-pricing-hidden"><EyeOff size={12} aria-hidden="true" />Hidden</span>
+      : tier.showOnPdf === true ? 'Shown' : 'Unspecified'}</td>
+  </tr>
+}
+
 function PartRows({ part, currency, position, showItemPrices }: {
   part: Part
   currency: string | null
@@ -28,10 +45,10 @@ function PartRows({ part, currency, position, showItemPrices }: {
               <span>{description}</span><ChevronRight size={13} aria-hidden="true" />
             </summary></details>
           : description && <p>{description}</p>}
-        <dl className="pe-quoted-lead-time"><dt>Quoted lead time</dt><dd>{part.leadTime?.trim() || 'Not recorded'}</dd></dl>
-        {hasTiers && <button type="button" className="pe-pricing-toggle" aria-label={`Quantity pricing for ${label}`}
+        <dl className="pe-quoted-lead-time"><dt>Quoted lead time</dt><dd>{part.leadTime?.trim() || 'N/A'}</dd></dl>
+        {hasTiers && <button type="button" className="pe-pricing-toggle" aria-label={`Price breaks for ${label} (${part.tiers.length})`}
           aria-expanded={expanded} aria-controls={pricingId} onClick={() => setExpanded(!expanded)}>
-          <ChevronRight size={13} aria-hidden="true" />Quantity pricing ({part.tiers.length})
+          <ChevronRight size={14} aria-hidden="true" />Price breaks <span>{part.tiers.length}</span>
         </button>}
       </th>
       <td className="pe-pricing-num">{part.quantity ?? '—'}{part.unit && <small>{part.unit}</small>}</td>
@@ -40,17 +57,15 @@ function PartRows({ part, currency, position, showItemPrices }: {
     </tr>
     {hasTiers && <tr id={pricingId} hidden={!expanded} className="pe-pricing-tiers">
       <td colSpan={5}>
-        <table aria-label={`Quantity pricing for ${label}`}>
-          <caption>Quantity pricing</caption>
-          <thead><tr><th scope="col">Quantity</th><th scope="col" className="pe-pricing-num">Unit price</th><th scope="col">Quote PDF</th></tr></thead>
-          <tbody>{expanded && part.tiers.map((tier, index) => <tr key={index}>
-            <th scope="row">{tier.quantity ?? '—'}</th>
-            <td className="pe-pricing-num">{money(tier.unitPrice, currency)}</td>
-            <td>{showItemPrices === false || tier.showOnPdf === false
-              ? <span className="pe-pricing-hidden"><EyeOff size={13} aria-hidden="true" />Hidden on PDF</span>
-              : tier.showOnPdf === true ? 'Shown on PDF' : 'Unspecified'}</td>
-          </tr>)}</tbody>
-        </table>
+        <div className="pe-pricing-breaks">
+          <table aria-label={`Price breaks for ${label}`}>
+            <thead><tr><th scope="col" className="pe-pricing-num">Quantity</th><th scope="col" className="pe-pricing-num">Unit price</th><th scope="col">Quote PDF</th></tr></thead>
+            <tbody>{expanded && <>
+              {part.baseTier && <PriceBreakRow tier={part.baseTier} currency={currency} showItemPrices={showItemPrices} base />}
+              {part.tiers.map((tier, index) => <PriceBreakRow key={index} tier={tier} currency={currency} showItemPrices={showItemPrices} />)}
+            </>}</tbody>
+          </table>
+        </div>
       </td>
     </tr>}
   </>
@@ -71,31 +86,30 @@ export default function PastEstimatePricing({ doc }: { doc: QuoteDocument }) {
           <th scope="col" className="pe-pricing-num">Qty</th><th scope="col" className="pe-pricing-num">Unit price</th>
           <th scope="col" className="pe-pricing-num">Line total</th>
         </tr></thead>
-        <tbody aria-label="Quoted parts">{doc.parts.length
+        <tbody aria-label="Quoted parts">
+          <tr><th scope="rowgroup" colSpan={5} className="pe-pricing-group">Items</th></tr>
+          {doc.parts.length
           ? doc.parts.map((part, index) => <PartRows key={part.id} part={part} currency={doc.currency}
               position={index + 1} showItemPrices={doc.presentation?.showItemPrices} />)
           : <tr><td colSpan={5} className="pe-pricing-empty">No part lines recorded.</td></tr>}</tbody>
-        <tbody><tr><td colSpan={5} className="pe-pricing-fee-heading">
+        <tbody><tr><th colSpan={5} className="pe-pricing-group pe-pricing-fee-heading">
           {doc.fees.length > 0
             ? <button type="button" className="pe-pricing-fee-toggle" aria-expanded={feesOpen} aria-controls={feeBody}
                 onClick={() => setFeesOpen(!feesOpen)}><ChevronRight size={14} aria-hidden="true" />Additional fees</button>
             : <span>Additional fees <small>None recorded</small></span>}
-        </td></tr></tbody>
+        </th></tr></tbody>
         <tbody id={feeBody} hidden={!feesOpen} aria-label="Additional fees">
-          {doc.fees.map((fee, index) => {
-            const feeCode = fee.name && fee.name.length <= 6 && !/\s/.test(fee.name) ? fee.name : null
-            return <tr key={fee.id}>
-              <td className="pe-pricing-index">{feeCode || doc.parts.length + index + 1}</td>
+          {doc.fees.map((fee, index) => <tr key={fee.id}>
+              <td className="pe-pricing-index">{doc.parts.length + index + 1}</td>
               <th scope="row" className="pe-pricing-fee">
-                {feeCode ? (fee.description || feeCode) : (fee.name || fee.description || 'Unnamed fee')}
-                {!feeCode && fee.name && fee.description && <p>{fee.description}</p>}
+                {fee.name || fee.description || 'Unnamed fee'}
+                {fee.name && fee.description && <p>{fee.description}</p>}
                 {fee.partLineId && <small>Part {partNames.get(fee.partLineId) || fee.partLineId}</small>}
               </th>
               <td className="pe-pricing-num">{fee.quantity ?? '—'}</td>
               <td className="pe-pricing-num">{money(fee.unitPrice, doc.currency)}</td>
               <td className="pe-pricing-num">{money(fee.total, doc.currency)}</td>
-            </tr>
-          })}
+            </tr>)}
         </tbody>
       </table>
     </div>
