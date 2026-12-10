@@ -1,11 +1,8 @@
 .pe-status-overview { container: pe-status-overview / inline-size; }
 .pe-status-cards {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-}
-@container pe-status-overview (max-width: 63rem) {
-  .pe-status-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @container pe-status-overview (max-width: 30rem) {
   .pe-status-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -31,8 +28,6 @@
   cursor: pointer;
 }
 
-:is(.pe-status-card, .pe-status-chip)[data-outcome='Needs Approval'] { --pe-block: #7761ad; --pe-accent: light-dark(#6e5498, #c4abe5); }
-:is(.pe-status-card, .pe-status-chip)[data-outcome='Approved'] { --pe-block: #317ea5; --pe-accent: light-dark(#286d94, #91cde8); }
 :is(.pe-status-card, .pe-status-chip)[data-outcome='Sent'] { --pe-block: #60812e; --pe-accent: light-dark(#526e28, #b3d180); }
 :is(.pe-status-card, .pe-status-chip)[data-outcome='Won'] { --pe-block: #237456; --pe-accent: var(--done-700); }
 :is(.pe-status-card, .pe-status-chip)[data-outcome='Lost'] { --pe-block: #ad503c; --pe-accent: light-dark(#9c4837, #efa69a); }

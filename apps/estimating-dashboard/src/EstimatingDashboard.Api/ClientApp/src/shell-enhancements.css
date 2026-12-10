@@ -119,7 +119,6 @@
 .references-nav-chevron { transition: transform 160ms ease; }
 .references-nav-toggle[aria-expanded='true'] .references-nav-chevron { transform: rotate(180deg); }
 .references-nav-links { padding-left: 10px; }
-.references-nav-links[hidden] { display: none; }
 
 .is-sidebar-collapsed .references-nav-toggle {
   display: flex;

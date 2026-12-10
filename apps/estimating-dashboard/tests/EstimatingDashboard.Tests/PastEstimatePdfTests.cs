@@ -28,7 +28,7 @@ public sealed class PastEstimatePdfTests
 
     private static PastEstimateVersion Version(string revision, bool current) => new()
     {
-        SourceId = "fixture", QuoteNumber = Quote.QuoteNumber, IsCurrent = current, VersionLabel = revision,
+        SourceId = "fixture", QuoteNumber = Quote.QuoteNumber, IsCurrent = current, VersionLabel = revision, Outcome = Quote.Outcome,
         SourceRevision = revision, RevisionDate = new(2026, 11, 20), SearchText = "fixture", SourceStamp = revision,
         DocumentJson = JsonSerializer.Serialize(Quote with { Revision = revision }),
     };

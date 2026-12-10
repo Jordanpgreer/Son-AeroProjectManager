@@ -69,7 +69,8 @@ public sealed partial class EstimatingQuoteWorkflowServiceTests
 
         var access = Editor("Casey Lee");
         var ownPerformance = await fixture.Service.GetPerformanceAsync(access, null, null, default);
-        Assert.Equal((await Dashboard(fixture, access)).Stats, ownPerformance.Stats);
+        Assert.Equal(1, ownPerformance.Stats.ActiveCount);
+        Assert.Equal(0, ownPerformance.Stats.MissingCompletionDateCount);
         Assert.Equal(new[] { "CASEY LEE", "MORGAN" }, ownPerformance.Estimators.Select(option => option.Id));
         Assert.Equal("Morgan", ownPerformance.Estimators[1].Name);
 
@@ -89,53 +90,70 @@ public sealed partial class EstimatingQuoteWorkflowServiceTests
     }
 
     [Fact]
-    public async Task Performance_month_uses_rfq_due_month_for_all_metrics_and_keeps_the_full_estimator_roster()
+    public async Task Performance_attributes_completions_and_outcomes_to_their_event_months_and_workload_to_today()
     {
         await using var fixture = await Fixture.CreateAsync(DashboardNow);
-        var first = DashboardQuote(2018, new(2026, 10, 1));
-        var last = DashboardQuote(2019, new(2026, 10, 31, 23, 59, 59));
-        last.EstimatingDueDateOverride = new(2026, 11, 3);
-        last.EstimatingCompletionDate = new(2026, 11, 2);
-        last.IsCompleted = true;
-        last.QuoteStatus = "Won";
-        last.TotalValue = 250m;
-        var earlier = DashboardQuote(2022, new(2026, 9, 30, 23, 59, 59));
-        earlier.IsCompleted = true;
-        earlier.QuoteStatus = "Lost";
-        var later = DashboardQuote(2023, new(2026, 11, 1), "Morgan");
-        var undated = DashboardQuote(2024, null);
-        fixture.Db.AddRange(first, last, earlier, later, undated);
+        var won = DashboardQuote(2018, new(2026, 1, 30));
+        won.DateToEstimating = new(2026, 1, 29);
+        won.EstimatingCompletionDate = new(2026, 2, 2);
+        won.IsCompleted = true;
+        won.QuoteStatus = "Won";
+        won.OutcomeDate = new(2026, 3, 10);
+        won.TotalValue = 250m;
+        var lost = DashboardQuote(2019, null);
+        lost.IsCompleted = true;
+        lost.EstimatingCompletionDate = new(2026, 1, 31);
+        lost.QuoteStatus = "Lost";
+        lost.OutcomeDate = new(2026, 3, 31);
+        lost.TotalValue = 750m;
+        var undated = DashboardQuote(2020, new(2026, 2, 13));
+        undated.IsCompleted = true;
+        undated.QuoteStatus = "Lost";
+        var overdue = DashboardQuote(2021, new(2026, 9, 1));
+        var active = DashboardQuote(2022, new(2026, 12, 1));
+        fixture.Db.AddRange(won, lost, undated, overdue, active, DashboardQuote(2023, null, "Morgan"));
         await fixture.Db.SaveChangesAsync();
         fixture.Db.ChangeTracker.Clear();
 
         var access = Editor("Casey Lee");
-        var monthly = await fixture.Service.GetPerformanceAsync(access, "mine", null, default, month: "2026-10");
-        Assert.Equal(1, monthly.Stats.ActiveCount);
-        Assert.Equal(1, monthly.Stats.OverdueCount);
-        Assert.Equal(1, monthly.Stats.CompletedCount);
-        Assert.Equal(1, monthly.Stats.WonCount);
-        Assert.Equal(250m, monthly.Stats.WonTotalValue);
-        Assert.Equal(0, monthly.Stats.LostCount);
-        Assert.Equal(1, monthly.Stats.OnTimeSampleSize);
-        Assert.Equal(0m, monthly.Stats.OnTimePercentage);
-        Assert.Equal(new[] { "CASEY LEE", "MORGAN" }, monthly.Estimators.Select(option => option.Id));
+        Task<EstimatingQuotePerformanceDto> Period(string? month) =>
+            fixture.Service.GetPerformanceAsync(access, "mine", null, default, month);
+        var january = await Period("2026-01");
+        var february = await Period("2026-02");
+        var march = await Period("2026-03");
+        var allTime = await Period(null);
+        foreach (var result in new[] { january, february, march, allTime })
+        {
+            Assert.Equal(2, result.Stats.ActiveCount);
+            Assert.Equal(1, result.Stats.OverdueCount);
+            Assert.Equal(1, result.Stats.MissingCompletionDateCount);
+            Assert.Equal(1, result.Stats.MissingOutcomeDateCount);
+            Assert.Equal(new[] { "CASEY LEE", "MORGAN" }, result.Estimators.Select(option => option.Id));
+        }
+        Assert.Equal(1, january.Stats.CompletedCount);
+        Assert.Equal(1, january.Stats.OnTimeMissingCount);
+        Assert.Null(january.Stats.OnTimePercentage);
+        Assert.Equal(1, february.Stats.CompletedCount);
+        Assert.Equal(3m, february.Stats.AverageCompletionWorkdays);
+        Assert.Equal(1, february.Stats.OnTimeSampleSize);
+        Assert.Equal(0m, february.Stats.OnTimePercentage);
+        Assert.Equal(0, january.Stats.WonCount + january.Stats.LostCount + february.Stats.WonCount + february.Stats.LostCount);
+        Assert.Equal(0, march.Stats.CompletedCount);
+        Assert.Equal((1, 1, 250m, 750m), (march.Stats.WonCount, march.Stats.LostCount,
+            march.Stats.WonTotalValue, march.Stats.LostTotalValue));
+        Assert.Equal((3, 1, 2), (allTime.Stats.CompletedCount, allTime.Stats.WonCount, allTime.Stats.LostCount));
 
-        var team = await fixture.Service.GetPerformanceAsync(access, "all", null, default, month: "2026-10");
-        Assert.Equal(monthly.Stats, team.Stats);
-        var morgan = await fixture.Service.GetPerformanceAsync(access, "all", "MORGAN", default, month: "2026-10");
-        Assert.Equal(0, morgan.Stats.ActiveCount);
+        var team = await fixture.Service.GetPerformanceAsync(access, "all", null, default, "2026-02");
+        Assert.Equal(3, team.Stats.ActiveCount);
+        var morgan = await fixture.Service.GetPerformanceAsync(access, "all", "MORGAN", default, "2026-02");
+        Assert.Equal(1, morgan.Stats.ActiveCount);
         Assert.Equal(0, morgan.Stats.CompletedCount);
-        Assert.Null(morgan.Stats.OnTimePercentage);
-
-        var allTime = await fixture.Service.GetPerformanceAsync(access, "mine", null, default);
-        Assert.Equal(2, allTime.Stats.ActiveCount);
-        Assert.Equal(2, allTime.Stats.CompletedCount);
-        Assert.Equal(1, allTime.Stats.LostCount);
+        Assert.Equal(0, morgan.Stats.MissingCompletionDateCount);
         Assert.Empty(fixture.Db.ChangeTracker.Entries());
     }
 
     [Fact]
-    public async Task Performance_averages_verified_durations_for_the_selected_estimator_and_rfq_due_month()
+    public async Task Performance_averages_verified_durations_for_the_selected_estimator_and_completion_month()
     {
         await using var fixture = await Fixture.CreateAsync(DashboardNow);
         var dated = DashboardQuote(2025, new(2026, 10, 19));
@@ -160,13 +178,40 @@ public sealed partial class EstimatingQuoteWorkflowServiceTests
         await fixture.Db.SaveChangesAsync();
 
         var result = await fixture.Service.GetPerformanceAsync(Editor("Casey Lee"), "mine", null, default, month: "2026-10");
-        Assert.Equal(2.5m, result.Stats.AverageCompletionWorkdays);
-        Assert.Equal(2, result.Stats.CompletionSampleSize);
+        Assert.Equal(4.7m, result.Stats.AverageCompletionWorkdays);
+        Assert.Equal(3, result.Stats.CompletionSampleSize);
+        Assert.Equal(1, result.Stats.MissingCompletionDateCount);
         Assert.Equal(4, result.Stats.CompletedCount);
 
         var empty = await fixture.Service.GetPerformanceAsync(Editor("Casey Lee"), "mine", null, default, month: "2026-09");
         Assert.Null(empty.Stats.AverageCompletionWorkdays);
         Assert.Equal(0, empty.Stats.CompletionSampleSize);
+    }
+
+    [Fact]
+    public async Task Dashboard_unassigned_returns_missing_and_placeholder_assignments_and_tracks_reassignment()
+    {
+        await using var fixture = await Fixture.CreateAsync(DashboardNow);
+        var blank = DashboardQuote(2101, null, "   ");
+        var placeholder = DashboardQuote(2102, null, " UNassigned ");
+        placeholder.IsCompleted = true;
+        fixture.Db.AddRange(blank, placeholder, DashboardQuote(2103, null, "Sales"), DashboardQuote(2104, null, "Morgan"));
+        await fixture.Db.SaveChangesAsync();
+
+        var page = await Dashboard(fixture, scope: "unassigned", page: 2, pageSize: 1);
+        Assert.Equal(2, page.Total);
+        Assert.Equal(1, page.Stats.ActiveCount);
+        Assert.Equal(1, page.Stats.CompletedCount);
+        Assert.Equal(placeholder.Id, Assert.Single(page.Records).Id);
+        var active = await Dashboard(fixture, scope: "unassigned", status: "active", search: "#2101");
+        var row = Assert.Single(active.Records);
+        Assert.Equal(blank.Id, row.Id);
+        Assert.False(row.CanGenerateEstimate);
+        Assert.False(row.CanOpenQuoteStatus);
+
+        blank.EstimatingRep = "Morgan";
+        await fixture.Db.SaveChangesAsync();
+        Assert.Equal(placeholder.Id, Assert.Single((await Dashboard(fixture, scope: "unassigned")).Records).Id);
     }
 
     [Fact]

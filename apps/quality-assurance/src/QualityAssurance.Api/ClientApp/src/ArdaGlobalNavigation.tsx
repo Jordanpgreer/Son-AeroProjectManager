@@ -172,13 +172,15 @@ export default function ArdaGlobalNavigation({
         <span className="arda-global-navigation__module-name">{application.name}</span>
         <span className="arda-global-navigation__chevron" aria-hidden="true" />
       </button>
-      <div className="arda-global-navigation__panel" id={panelId} hidden={!expanded}>
-        {current && currentPages ? currentPages : modulePages[application.id]?.map((page) => {
-          const href = safeHttpUrl(page.path, application.url)
-          return href && (disabled
-            ? <span className="arda-global-navigation__page arda-global-navigation__page--disabled" aria-disabled="true" key={page.path}>{page.label}</span>
-            : <a className="arda-global-navigation__page" href={href} target="_top" key={page.path}>{page.label}</a>)
-        })}
+      <div className="arda-global-navigation__panel arda-nav-disclosure" id={panelId} data-open={expanded} inert={!expanded}>
+        <div className="arda-global-navigation__pages">
+          {current && currentPages ? currentPages : modulePages[application.id]?.map((page) => {
+            const href = safeHttpUrl(page.path, application.url)
+            return href && (disabled
+              ? <span className="arda-global-navigation__page arda-global-navigation__page--disabled" aria-disabled="true" key={page.path}>{page.label}</span>
+              : <a className="arda-global-navigation__page" href={href} target="_top" key={page.path}>{page.label}</a>)
+          })}
+        </div>
       </div>
     </div>
   }

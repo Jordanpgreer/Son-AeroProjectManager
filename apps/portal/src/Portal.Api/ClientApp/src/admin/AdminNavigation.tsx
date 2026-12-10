@@ -69,36 +69,42 @@ export default function AdminNavigation({ currentHref, groups }: AdminNavigation
           <span>Admin sections</span>
         </button>
       </div>
-      <nav ref={navRef} className="admin-sidebar-body" id="admin-sidebar-body" aria-label="Admin pages">
-        <ul className="admin-nav-list">
-          {renderLink({ href: ADMIN_OVERVIEW_HREF, label: 'Overview', icon: LayoutDashboard })}
-        </ul>
-        {groups.map(({ key, title, blocks }) => {
-          const open = key === openGroup
-          const id = 'admin-nav-group-' + key
-          return (
-            <div className="admin-nav-group" key={key} data-current={key === currentGroup || undefined}>
-              <button className="admin-nav-group-toggle" type="button"
-                aria-expanded={open} aria-controls={id}
-                onClick={() => setOpenGroup(open ? null : key)}
-              >
-                <span>{title}</span>
-                <ChevronDown size={16} aria-hidden="true" />
-              </button>
-              <div className="admin-nav-group-body" id={id} hidden={!open}>
-                {blocks.map(({ label, links }) => (
-                  <div key={label ?? links[0].href}>
-                    {label && <p className="admin-nav-group-label">{label}</p>}
-                    <ul className="admin-nav-list" aria-label={label}>
-                      {links.map(renderLink)}
-                    </ul>
+      <div className="admin-nav-disclosure arda-nav-disclosure" data-open={expanded}>
+        <div>
+          <nav ref={navRef} className="admin-sidebar-body" id="admin-sidebar-body" aria-label="Admin pages">
+            <ul className="admin-nav-list">
+              {renderLink({ href: ADMIN_OVERVIEW_HREF, label: 'Overview', icon: LayoutDashboard })}
+            </ul>
+            {groups.map(({ key, title, blocks }) => {
+              const open = key === openGroup
+              const id = 'admin-nav-group-' + key
+              return (
+                <div className="admin-nav-group" key={key} data-current={key === currentGroup || undefined}>
+                  <button className="admin-nav-group-toggle" type="button"
+                    aria-expanded={open} aria-controls={id}
+                    onClick={() => setOpenGroup(open ? null : key)}
+                  >
+                    <span>{title}</span>
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </button>
+                  <div className="arda-nav-disclosure" id={id} data-open={open} inert={!open}>
+                    <div className="admin-nav-group-body">
+                      {blocks.map(({ label, links }) => (
+                        <div key={label ?? links[0].href}>
+                          {label && <p className="admin-nav-group-label">{label}</p>}
+                          <ul className="admin-nav-list" aria-label={label}>
+                            {links.map(renderLink)}
+                          </ul>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                ))}
-              </div>
-            </div>
-          )
-        })}
-      </nav>
+                </div>
+              )
+            })}
+          </nav>
+        </div>
+      </div>
     </aside>
   )
 }

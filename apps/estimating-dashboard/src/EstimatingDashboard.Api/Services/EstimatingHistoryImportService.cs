@@ -396,7 +396,9 @@ public sealed class EstimatingHistoryImportService(
         int fulcrumBuyItemCount = 0,
         int fulcrumMakeItemCount = 0,
         DateTimeOffset? fulcrumInspectionUpdatedAt = null,
-        bool updateFulcrumInspection = false)
+        bool updateFulcrumInspection = false,
+        DateTime? outcomeDate = null,
+        bool updateOutcomeDate = false)
     {
         var metrics = Metrics(rfqDueDate, dateToEstimating, estimatingCompletionDate, quoteStatus);
         return new EstimatingHistoryImportRow(
@@ -438,7 +440,9 @@ public sealed class EstimatingHistoryImportService(
             fulcrumBuyItemCount,
             fulcrumMakeItemCount,
             fulcrumInspectionUpdatedAt,
-            updateFulcrumInspection);
+            updateFulcrumInspection,
+            outcomeDate,
+            updateOutcomeDate);
     }
 
     private static IReadOnlyList<EstimatingHistoryImportRow> Parse(
@@ -836,6 +840,7 @@ public sealed class EstimatingHistoryImportService(
         // This is the enterprise-owned projection. Arda workflow fields and the
         // due-date override are preserved here. The narrow, one-way completion
         // reconciliation is applied separately after the provider projection.
+        record.OutcomeDate = OutcomeDateAfterImport(record, row);
         record.SourceId = row.SourceId;
         record.QuoteNumber = row.QuoteNumber;
         record.Customer = row.Customer;
@@ -884,6 +889,15 @@ public sealed class EstimatingHistoryImportService(
     private static bool Equivalent(EstimatingQuoteHistoryRecord record, EstimatingHistoryImportRow row) =>
         ChangedFields(record, row).Count == 0 && !NeedsArdaCompletion(record, row);
 
+    private static DateTime? OutcomeDateAfterImport(EstimatingQuoteHistoryRecord record, EstimatingHistoryImportRow row)
+    {
+        var outcome = FulcrumQuoteStatuses.Normalize(row.QuoteStatus);
+        if (outcome is not (FulcrumQuoteStatuses.Won or FulcrumQuoteStatuses.Lost)) return null;
+        if (row.UpdateOutcomeDate) return row.OutcomeDate?.Date;
+        return string.Equals(row.SourceId, record.SourceId, StringComparison.OrdinalIgnoreCase)
+            && outcome == FulcrumQuoteStatuses.Normalize(record.QuoteStatus) ? record.OutcomeDate : null;
+    }
+
     private static bool NeedsArdaCompletion(
         EstimatingQuoteHistoryRecord record,
         EstimatingHistoryImportRow row) =>
@@ -927,6 +941,7 @@ public sealed class EstimatingHistoryImportService(
         AddChange(changes, "Customer contact", record.CustomerContact, row.CustomerContact);
         AddChange(changes, "Sales person", record.SalesPerson, row.SalesPerson);
         AddChange(changes, "Quote status", record.QuoteStatus, row.QuoteStatus);
+        AddChange(changes, "Outcome date", AuditDate(record.OutcomeDate), AuditDate(OutcomeDateAfterImport(record, row)));
         AddChange(changes, "RFQ / reference number", record.RfqReferenceNumber, row.RfqReferenceNumber);
         AddChange(changes, "Estimating representative", record.EstimatingRep, row.EstimatingRep);
         AddChange(

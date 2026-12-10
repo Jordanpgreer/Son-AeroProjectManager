@@ -203,23 +203,42 @@
   transform: rotate(45deg);
 }
 
-.arda-global-navigation__panel {
+.arda-nav-disclosure {
   display: grid;
-  gap: 2px;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 180ms ease-out, opacity 150ms ease-out;
+}
+
+.arda-nav-disclosure[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.arda-nav-disclosure > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+.arda-global-navigation__panel {
   min-width: 0;
-  margin: 1px 0 7px;
   padding-left: 25px;
 }
 
-.arda-global-navigation__panel[hidden] {
-  display: none;
+.arda-global-navigation__pages > :last-child {
+  margin-bottom: 7px;
+}
+
+.arda-nav-disclosure :is(a, button):focus-visible {
+  outline-offset: -2px;
 }
 
 .arda-global-navigation__panel [hidden] {
   display: none;
 }
 
-.arda-global-navigation__panel > nav,
+.arda-global-navigation__pages,
+.arda-global-navigation__pages > nav,
 .arda-global-navigation__panel .primary-nav {
   display: grid;
   gap: 2px;
@@ -291,7 +310,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .arda-global-navigation__chevron { transition: none; }
+  .arda-global-navigation__chevron, .arda-nav-disclosure { transition: none; }
 }
 
 /* The inbox is portaled to the document so narrow and scrollable sidebars do not clip it. */

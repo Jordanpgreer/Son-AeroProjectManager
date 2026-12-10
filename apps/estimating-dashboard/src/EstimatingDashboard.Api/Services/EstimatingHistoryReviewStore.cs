@@ -88,7 +88,9 @@ internal sealed record EstimatingHistoryImportRow(
     int FulcrumBuyItemCount = 0,
     int FulcrumMakeItemCount = 0,
     DateTimeOffset? FulcrumInspectionUpdatedAt = null,
-    bool UpdateFulcrumInspection = false);
+    bool UpdateFulcrumInspection = false,
+    DateTime? OutcomeDate = null,
+    bool UpdateOutcomeDate = false);
 
 public sealed class EstimatingHistoryReviewNotFoundException : Exception
 {

@@ -7,7 +7,9 @@ namespace EstimatingDashboard.Api.Services;
 
 internal sealed record PastEstimateListRow(string Id, int QuoteNumber, string? Customer, string? Estimator,
     string? SalesPerson, string? Outcome, string? RfqReference, DateTime? RfqDueDate, decimal? TotalValue,
-    string? Currency, string[] PartNumbers, string? Contact, string? ContactEmail, string? Priority);
+    string? Currency, string[] PartNumbers, string? Contact, string? ContactEmail, string? Priority,
+    PastEstimatePartSearchMatch[] PartSearchMatches);
+internal sealed record PastEstimatePartSearchMatch(string? PartNumber, string? Revision, string? Description);
 internal sealed record PastEstimatePage(IReadOnlyList<PastEstimateListRow> Items, int TotalCount, int Page, int PageSize);
 internal sealed record PastEstimateCurrencyTotal(string? Currency, decimal Total);
 internal sealed record PastEstimateStatusTotal(string Outcome, int Count, PastEstimateCurrencyTotal[] Totals);
@@ -22,6 +24,18 @@ internal sealed record PastEstimateDetail(string Id, long VersionId, string Vers
 internal static class PastEstimateQueries
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private static readonly string[] EligibleOutcomes = ["SENT", "WON", "LOST"];
+
+    internal static IQueryable<PastEstimateVersion> EligibleCurrent(EstimatingAccessDbContext db) =>
+        db.PastEstimateVersions.AsNoTracking().Where(row => row.IsCurrent && row.Outcome != null &&
+            EligibleOutcomes.Contains(row.Outcome.Trim().ToUpper()));
+
+    internal static IQueryable<PastEstimateVersion> EligibleVersions(EstimatingAccessDbContext db)
+    {
+        var eligibleIds = EligibleCurrent(db).Select(row => row.SourceId);
+        return db.PastEstimateVersions.AsNoTracking().Where(row => eligibleIds.Contains(row.SourceId));
+    }
+
     internal static PastEstimateDocument ReadDocument(PastEstimateVersion version) =>
         ReadDocument(version.DocumentJson, version.Id, version.RevisionDate);
 
@@ -46,18 +60,15 @@ internal static class PastEstimateQueries
         var query = CurrentQuotes(db, search, customer, estimator, salesPerson, dueFrom, dueTo);
         if (!string.IsNullOrWhiteSpace(outcome))
         {
-            var requested = OutcomeLabel(outcome);
-            var stored = await query.Select(row => row.Outcome).Distinct().ToArrayAsync(ct);
-            var matching = stored.Where(value => string.Equals(OutcomeLabel(value), requested,
-                StringComparison.OrdinalIgnoreCase)).ToArray();
-            if (matching.Length == 0) return new([], 0, page, pageSize);
-            query = query.Where(row => matching.Contains(row.Outcome));
+            var requested = OutcomeLabel(outcome).ToUpperInvariant();
+            query = query.Where(row => row.Outcome != null && row.Outcome.Trim().ToUpper() == requested);
         }
         var total = await query.CountAsync(ct);
         var offset = (long)(page - 1) * pageSize;
         if (offset >= total) return new([], total, page, pageSize);
         var versions = await query.OrderByDescending(row => row.QuoteNumber).ThenBy(row => row.Id)
             .Skip((int)offset).Take(pageSize).ToListAsync(ct);
+        var term = search?.Trim();
         var items = versions.Select(row =>
         {
             var doc = ReadDocument(row);
@@ -65,15 +76,23 @@ internal static class PastEstimateQueries
                 .Where(number => number.Length > 0).Distinct().ToArray();
             return new PastEstimateListRow(row.SourceId, row.QuoteNumber, row.Customer, row.Estimator,
                 row.SalesPerson, OutcomeLabel(row.Outcome), row.RfqReference, row.DueDate, row.Total, row.Currency,
-                partNumbers, doc.Contact, doc.Presentation?.CustomerEmail, doc.Priority);
+                partNumbers, doc.Contact, doc.Presentation?.CustomerEmail, doc.Priority, MatchingParts(doc.Parts, term));
         }).ToArray();
         return new(items, total, page, pageSize);
+    }
+
+    private static PastEstimatePartSearchMatch[] MatchingParts(IReadOnlyList<PastEstimatePart> parts, string? term)
+    {
+        if (string.IsNullOrEmpty(term)) return [];
+        string? Matched(string? field) => field?.Contains(term, StringComparison.OrdinalIgnoreCase) == true ? field : null;
+        return parts.Select(part => new PastEstimatePartSearchMatch(part.Number, Matched(part.Revision), Matched(part.Description)))
+            .Where(match => match.Revision is not null || match.Description is not null).Distinct().ToArray();
     }
 
     private static IQueryable<PastEstimateVersion> CurrentQuotes(EstimatingAccessDbContext db, string? search,
         string? customer, string? estimator, string? salesPerson, DateTime? dueFrom, DateTime? dueTo)
     {
-        var query = db.PastEstimateVersions.AsNoTracking().Where(row => row.IsCurrent);
+        var query = EligibleCurrent(db);
         if (!string.IsNullOrWhiteSpace(search))
         {
             var term = search.Trim().ToUpperInvariant();
@@ -110,7 +129,7 @@ internal static class PastEstimateQueries
 
     internal static async Task<PastEstimateFilters> FiltersAsync(EstimatingAccessDbContext db, CancellationToken ct)
     {
-        var query = db.PastEstimateVersions.AsNoTracking().Where(row => row.IsCurrent);
+        var query = EligibleCurrent(db);
         static Task<string[]> Values(IQueryable<string?> values, CancellationToken token) =>
             values.Where(value => value != null && value != "").Select(value => value!)
                 .Distinct().OrderBy(value => value).ToArrayAsync(token);
@@ -124,7 +143,7 @@ internal static class PastEstimateQueries
     internal static async Task<PastEstimateDetail?> DetailAsync(EstimatingAccessDbContext db, string id,
         long? versionId, CancellationToken ct)
     {
-        var query = db.PastEstimateVersions.AsNoTracking().Where(row => row.SourceId == id);
+        var query = EligibleVersions(db).Where(row => row.SourceId == id);
         var versions = new List<PastEstimateVersionSummary>();
         PastEstimateDocument? selectedDocument = null;
         PastEstimateVersionSummary? selected = null;

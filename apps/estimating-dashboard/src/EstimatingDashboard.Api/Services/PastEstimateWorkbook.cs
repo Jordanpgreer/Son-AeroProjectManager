@@ -33,7 +33,7 @@ internal static class PastEstimateWorkbook
         int currentCount = 0;
         await using (var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct))
         {
-            await foreach (var version in db.PastEstimateVersions.AsNoTracking().OrderBy(row => row.QuoteNumber)
+            await foreach (var version in PastEstimateQueries.EligibleVersions(db).OrderBy(row => row.QuoteNumber)
                 .ThenBy(row => row.Id).AsAsyncEnumerable().WithCancellation(ct))
             {
                 var doc = PastEstimateQueries.ReadDocument(version);
@@ -72,7 +72,9 @@ internal static class PastEstimateWorkbook
                     offset += length;
                 }
             }
-            await foreach (var file in db.PastEstimateRevisionFiles.AsNoTracking().OrderBy(row => row.Id)
+            var eligibleSources = PastEstimateQueries.EligibleCurrent(db).Select(version => version.SourceId);
+            await foreach (var file in db.PastEstimateRevisionFiles.AsNoTracking()
+                .Where(row => eligibleSources.Contains(row.SourceId)).OrderBy(row => row.Id)
                 .AsAsyncEnumerable().WithCancellation(ct))
             {
                 // Older installations may still contain original documents attached before structured revisions.
@@ -88,7 +90,7 @@ internal static class PastEstimateWorkbook
                         Convert.ToBase64String(file.Content, offset, Math.Min(bytesPerChunk, file.Content.Length - offset)));
             }
             var coverage = await PastEstimateCoverage.ReadAsync(db, ct, currentCount);
-            summary.Add("Stored archive quotes", coverage.StoredQuotes);
+            summary.Add("Current Sent, Won or Lost quotes", coverage.StoredQuotes);
             summary.Add("Quotes in last full Fulcrum pull", (object?)coverage.LastFullPullQuotes ?? "Unknown");
             summary.Add("Last full Fulcrum pull UTC", (object?)coverage.LastFullPullUtc ?? "Unknown");
             await transaction.CommitAsync(ct);

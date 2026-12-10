@@ -194,12 +194,22 @@ internal sealed record FulcrumQuoteReportDto(
     string? Status,
     decimal? TotalInPrimaryCurrency,
     DateTimeOffset? QuotedDate = null,
-    DateTimeOffset? ClosedDate = null,
     DateTimeOffset? ExpirationDate = null,
     string? PublicNote = null,
     decimal? Discount = null,
     string? Priority = null,
-    DateTimeOffset? CreatedUtc = null);
+    DateTimeOffset? CreatedUtc = null)
+{
+    private DateTimeOffset? closedDate;
+    public DateTimeOffset? ClosedDate
+    {
+        get => closedDate;
+        init { closedDate = value; HasClosedDate = true; }
+    }
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool HasClosedDate { get; private set; }
+}
 
 internal sealed record FulcrumQuoteReportPageDto(
     IReadOnlyList<FulcrumQuoteReportDto> Data,

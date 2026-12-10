@@ -84,10 +84,38 @@ public sealed class PastEstimateQueryTests
     }
 
     [Fact]
+    public async Task Search_results_identify_only_matching_part_descriptions_and_revisions()
+    {
+        await using var fixture = await VendorQuoteTestFixture.CreateAsync();
+        var row = Version(100, true, "Sent");
+        var doc = JsonSerializer.Deserialize<PastEstimateDocument>(row.DocumentJson)!;
+        var part = doc.Parts[0] with { Description = "Test gasket", Revision = "R1" };
+        var other = part with { Number = null, Revision = "Test-2", Description = "Adapter" };
+        row.DocumentJson = JsonSerializer.Serialize(doc with { Parts = [part, part with { Id = "duplicate" }, other] });
+        row.SearchText = "P-100\nTEST GASKET\nR1\nTEST-2\nADAPTER";
+        fixture.Db.Add(row);
+        await fixture.Db.SaveChangesAsync();
+
+        async Task<PastEstimatePartSearchMatch[]> Matches(string search)
+        {
+            var result = await PastEstimateQueries.ListAsync(fixture.Db, search, null, null, null, null, null, null, 1, 1, default);
+            return Assert.Single(result.Items).PartSearchMatches;
+        }
+        Assert.Equal(new PastEstimatePartSearchMatch[] { new("P-100", null, "Test gasket"), new(null, "Test-2", null) },
+            await Matches("  tEsT  "));
+        Assert.Empty(await Matches("p-100"));
+        Assert.Empty(await Matches("   "));
+    }
+
+    [Fact]
     public async Task Search_and_filters_apply_across_the_archive_before_paging()
     {
         await using var fixture = await VendorQuoteTestFixture.CreateAsync();
-        var versions = new[] { Version(101, false, "Old"), Version(101, true, "Won"), Version(100, true, "Lost") };
+        var versions = new[] { Version(101, false, "Old"), Version(101, true, "Won"), Version(100, true, "Lost"),
+            Version(102, true, "Approved"), Version(102, false, "Sent") };
+        versions[3].Customer = "Draft customer";
+        versions[3].Estimator = "Draft estimator";
+        versions[3].SalesPerson = "Draft salesperson";
         fixture.Db.PastEstimateVersions.AddRange(versions);
         await fixture.Db.SaveChangesAsync();
         var firstPage = await PastEstimateQueries.ListAsync(fixture.Db, null, null, null, null, null, null, null, 1, 1, default);
@@ -100,7 +128,15 @@ public sealed class PastEstimateQueryTests
         Assert.Equal("Contact", partRow.Contact);
         Assert.Equal("contact@example.com", partRow.ContactEmail);
         Assert.Equal("Moderate", partRow.Priority);
-        Assert.Equal(new[] { "Lost", "Won" }, (await PastEstimateQueries.FiltersAsync(fixture.Db, default)).Outcomes);
+        var filters = await PastEstimateQueries.FiltersAsync(fixture.Db, default);
+        Assert.Equal(new[] { "Lost", "Won" }, filters.Outcomes);
+        Assert.Equal("Customer", Assert.Single(filters.Customers));
+        Assert.Equal("Estimator", Assert.Single(filters.Estimators));
+        Assert.Equal("Sales", Assert.Single(filters.SalesPeople));
+        var excluded = await PastEstimateQueries.ListAsync(fixture.Db, "P-102", "Approved", null, null, null, null, null, 1, 10, default);
+        Assert.Equal(0, excluded.TotalCount);
+        Assert.Null(await PastEstimateQueries.DetailAsync(fixture.Db, "quote-102", null, default));
+        Assert.Null(await PastEstimateQueries.DetailAsync(fixture.Db, "quote-102", versions[4].Id, default));
         var current = await PastEstimateQueries.DetailAsync(fixture.Db, "quote-101", null, default);
         Assert.Equal(2, current!.Versions.Count);
         Assert.Equal(DateTimeKind.Utc, current.CapturedUtc.Kind);
@@ -159,9 +195,11 @@ public sealed class PastEstimateQueryTests
     public async Task Status_cards_count_all_matching_current_quotes_and_keep_currencies_separate()
     {
         await using var fixture = await VendorQuoteTestFixture.CreateAsync();
-        var quotes = new[] { Version(100, true, "NeedsApproval"), Version(101, true, "needs approval"),
-            Version(102, true, "Needs_Approval"), Version(103, true, "Needs Approval"), Version(104, true, "Custom status"),
-            Version(105, true, "Draft"), Version(100, false, "Won"), Version(106, true, "Lost") };
+        var quotes = new[] { Version(100, true, "Sent"), Version(101, true, " sent "),
+            Version(102, true, "SENT"), Version(103, true, "Sent"), Version(104, true, "Won"),
+            Version(105, true, "Lost"), Version(100, false, "Won"), Version(106, true, "Lost"),
+            Version(107, true, "Draft"), Version(108, true, "Needs Approval"), Version(109, true, "Approved"),
+            Version(110, true, "Other status"), Version(111, true, "Unknown") };
         quotes[0].Currency = "usd";
         quotes[0].Total = 0.12m;
         quotes[1].Currency = "USD";
@@ -171,7 +209,7 @@ public sealed class PastEstimateQueryTests
         quotes[3].Total = null;
         quotes[4].Currency = null;
         quotes[4].Total = 0m;
-        quotes[5].Outcome = null;
+        quotes[^1].Outcome = null;
         quotes[7].SalesPerson = "Other";
         fixture.Db.PastEstimateVersions.AddRange(quotes);
         await fixture.Db.SaveChangesAsync();
@@ -179,12 +217,12 @@ public sealed class PastEstimateQueryTests
         var summary = await PastEstimateQueries.SummaryAsync(fixture.Db, "other", "Customer", "Estimator", "Sales",
             due, due, default);
         Assert.Equal(3, summary.Statuses.Length);
-        var approval = Assert.Single(summary.Statuses, card => card.Outcome == "Needs Approval");
-        Assert.Equal(4, approval.Count);
-        Assert.Equal(new PastEstimateCurrencyTotal[] { new("CAD", 3m), new("USD", 0.26m) }, approval.Totals);
-        Assert.Empty(Assert.Single(summary.Statuses, card => card.Outcome == "Unspecified").Totals);
+        var sent = Assert.Single(summary.Statuses, card => card.Outcome == "Sent");
+        Assert.Equal(4, sent.Count);
+        Assert.Equal(new PastEstimateCurrencyTotal[] { new("CAD", 3m), new("USD", 0.26m) }, sent.Totals);
+        Assert.Empty(Assert.Single(summary.Statuses, card => card.Outcome == "Lost").Totals);
         Assert.Equal(new PastEstimateCurrencyTotal(null, 0m),
-            Assert.Single(Assert.Single(summary.Statuses, card => card.Outcome == "Custom status").Totals));
+            Assert.Single(Assert.Single(summary.Statuses, card => card.Outcome == "Won").Totals));
         foreach (var card in summary.Statuses)
         {
             var page = await PastEstimateQueries.ListAsync(fixture.Db, "other", card.Outcome, "Customer", "Estimator",
@@ -200,15 +238,21 @@ public sealed class PastEstimateQueryTests
     public async Task Full_workbook_retains_every_version_price_fee_long_note_and_pdf_byte()
     {
         await using var fixture = await VendorQuoteTestFixture.CreateAsync();
-        fixture.Db.PastEstimateVersions.AddRange(Version(4820, false, "Sent"), Version(4820, true, "Won"));
+        fixture.Db.PastEstimateVersions.AddRange(Version(4820, false, "Draft"), Version(4820, true, "Won"),
+            Version(4821, false, "Sent"), Version(4821, true, "Approved"));
         var content = RandomNumberGenerator.GetBytes(48021);
-        fixture.Db.PastEstimateRevisionFiles.Add(new() { SourceId = "quote-4820", RevisionLabel = "Initial",
+        PastEstimateRevisionFile FileFor(string id) => new() { SourceId = id, RevisionLabel = "Initial",
             RevisionKey = "INITIAL", FileName = "initial.pdf", UploadedBy = "Admin", UploadedUtc = DateTime.UtcNow,
-            Sha256 = Convert.ToHexString(SHA256.HashData(content)), Content = content });
+            Sha256 = Convert.ToHexString(SHA256.HashData(content)), Content = content };
+        fixture.Db.PastEstimateRevisionFiles.AddRange(FileFor("quote-4820"), FileFor("quote-4821"));
         await fixture.Db.SaveChangesAsync();
         using var stream = await PastEstimateWorkbook.BuildAsync(fixture.Db, DateTime.UtcNow, default);
         using var book = new XLWorkbook(stream);
         Assert.Equal(3, book.Worksheet("Quotes").LastRowUsed()!.RowNumber());
+        Assert.Equal(new[] { "Draft", "Won" }, book.Worksheet("Quotes").RowsUsed().Skip(1)
+            .Select(row => row.Cell(12).GetString()));
+        foreach (var sheet in book.Worksheets.Where(sheet => sheet.Cell(1, 1).GetString() == "Source ID"))
+            Assert.All(sheet.RowsUsed().Skip(1), row => Assert.Equal("quote-4820", row.Cell(1).GetString()));
         Assert.Equal(new DateTime(2026, 11, 19), book.Worksheet("Quotes").Cell(2, 25).GetDateTime());
         Assert.Equal("Net 30", book.Worksheet("PDF Details").Cell(2, 12).GetString());
         Assert.Equal(3, book.Worksheet("Parts").LastRowUsed()!.RowNumber());

@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace EstimatingDashboard.Api.Dtos;
 
 public sealed record EstimatingQuoteDashboardDto(IReadOnlyList<EstimatingPersonalQuoteDto> Records,
@@ -14,4 +16,6 @@ public sealed record EstimatingVendorRfqsOutstandingDto(int ToSend, int Awaiting
 public sealed record EstimatingQuoteDashboardStatsDto(decimal? AverageCompletionWorkdays,
     int CompletionSampleSize, int WonCount, int LostCount, int CompletedCount,
     decimal WonTotalValue, decimal LostTotalValue, int ActiveCount, int OverdueCount,
-    int OnTimeCount, int OnTimeSampleSize, decimal? OnTimePercentage, int OnTimeMissingCount);
+    int OnTimeCount, int OnTimeSampleSize, decimal? OnTimePercentage, int OnTimeMissingCount,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MissingCompletionDateCount = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? MissingOutcomeDateCount = null);

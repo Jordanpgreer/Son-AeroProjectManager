@@ -13,7 +13,7 @@ internal static class PastEstimatePdfEndpoints
         api.MapGet("/past-estimates/{id}/revision.pdf", async (string id, long? versionId, bool? download,
             HttpContext context, EstimatingAccessDbContext db, CancellationToken ct) =>
         {
-            var versions = db.PastEstimateVersions.AsNoTracking().Where(v => v.SourceId == id);
+            var versions = PastEstimateQueries.EligibleVersions(db).Where(v => v.SourceId == id);
             var version = versionId.HasValue
                 ? await versions.SingleOrDefaultAsync(v => v.Id == versionId.Value, ct)
                 : await versions.SingleOrDefaultAsync(v => v.IsCurrent, ct);

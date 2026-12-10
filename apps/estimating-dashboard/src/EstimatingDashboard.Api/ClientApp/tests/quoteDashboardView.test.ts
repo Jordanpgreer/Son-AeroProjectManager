@@ -67,6 +67,10 @@ test('individual assignee queries keep their independent status and omit dates b
   assert.equal(params.has('from'), false)
   assert.equal(params.has('to'), false)
   assert.equal(new URLSearchParams(dashboardQueryString({ ...filter, scope: 'mine' })).has('estimator'), false)
+  const unassigned = new URLSearchParams(dashboardQueryString({ ...filter, scope: 'unassigned' }))
+  assert.equal(unassigned.get('scope'), 'unassigned')
+  assert.equal(unassigned.get('status'), 'completed')
+  assert.equal(unassigned.has('estimator'), false)
 })
 
 test('dashboard reads include authentication and cancellation without triggering an ERP refresh', async () => {

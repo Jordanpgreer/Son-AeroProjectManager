@@ -5,19 +5,24 @@ import type { DashboardStats } from './quoteDashboardApi'
 import { calendarDate } from './quoteDashboardPeriods'
 import './quotes-performance.css'
 
+interface PerformanceStats extends DashboardStats {
+  missingCompletionDateCount: number
+  missingOutcomeDateCount: number
+}
+
 interface Estimator {
   id: string
   name: string
 }
 
 interface PerformanceResponse {
-  stats: DashboardStats
+  stats: PerformanceStats
   estimators: Estimator[]
 }
 
 interface PerformanceResult {
   key: string
-  stats?: DashboardStats
+  stats?: PerformanceStats
   error?: string
 }
 
@@ -101,7 +106,7 @@ function PerformanceView({ canViewAllQuotes }: { canViewAllQuotes: boolean }) {
       <p role="alert">{current.error}</p>
       <button type="button" className="qd-secondary-button" onClick={() => setRevision(previous => previous + 1)}>Retry</button>
     </div>}
-    {current?.stats && <PerformanceCharts stats={current.stats} />}
+    {current?.stats && <PerformanceCharts stats={current.stats} monthly={Boolean(month)} />}
   </div>
 }
 
@@ -162,7 +167,6 @@ function PerformancePeriod({ month, onChange }: { month: string; onChange: (mont
       <span>{label}</span>
       <ChevronDown size={16} aria-hidden="true" />
     </button>
-    {month && <p className="qp-period-description">By RFQ due month</p>}
     <form className="qp-period-picker" id={picker} hidden={!open} onSubmit={event => {
       event.preventDefault()
       onChange(`${String(Number(draftYear)).padStart(4, '0')}-${draftMonth}`)
@@ -192,7 +196,7 @@ function PerformancePeriod({ month, onChange }: { month: string; onChange: (mont
   </div>
 }
 
-function PerformanceCharts({ stats }: { stats: DashboardStats }) {
+function PerformanceCharts({ stats, monthly }: { stats: PerformanceStats; monthly: boolean }) {
   const average = stats.averageCompletionWorkdays
   const percentage = stats.onTimeSampleSize > 0 ? stats.onTimePercentage : null
   const timely = Math.max(0, Math.min(100, percentage ?? 0))
@@ -201,29 +205,32 @@ function PerformanceCharts({ stats }: { stats: DashboardStats }) {
   return <>
     <dl className="qp-metrics">
       <div className="qp-metric">
-        <dt><FileText size={16} aria-hidden="true" />Active quotes</dt>
-        <dd>
-          <strong>{stats.activeCount.toLocaleString()}</strong>
-          <span className={stats.overdueCount > 0 ? 'qp-overdue' : 'qp-unit'}>{stats.overdueCount.toLocaleString()} overdue</span>
-        </dd>
-      </div>
-      <div className="qp-metric">
         <dt><CircleCheck size={16} aria-hidden="true" />Completed quotes</dt>
         <dd><strong>{stats.completedCount.toLocaleString()}</strong></dd>
+        <dd className="qp-coverage">{monthly ? 'By estimating completion date' : 'All completed quotes'}</dd>
       </div>
       <div className="qp-metric">
-        <dt><Clock3 size={16} aria-hidden="true" />Average completion</dt>
+        <dt><Clock3 size={16} aria-hidden="true" />Average turnaround</dt>
         {average === null ? <dd><strong aria-hidden="true">—</strong><span className="qp-unit">No timing data</span></dd> : <>
           <dd><strong>{average.toLocaleString(undefined, { maximumFractionDigits: 1 })}</strong><span className="qp-unit">workdays</span></dd>
-          {stats.completionSampleSize < stats.completedCount && <dd className="qp-coverage">
-            {stats.completionSampleSize.toLocaleString()} of {stats.completedCount.toLocaleString()} completed quotes measured
-          </dd>}
+          <dd className="qp-coverage">Assignment to completion
+            {stats.completionSampleSize < stats.completedCount && ` · ${stats.completionSampleSize.toLocaleString()} of ${stats.completedCount.toLocaleString()} measured`}
+          </dd>
         </>}
+      </div>
+      <div className="qp-metric">
+        <dt><FileText size={16} aria-hidden="true" />Current workload</dt>
+        <dd>
+          <strong>{stats.activeCount.toLocaleString()}</strong><span className="qp-unit">active</span>
+          <span className={stats.overdueCount > 0 ? 'qp-overdue' : 'qp-unit'}>{stats.overdueCount.toLocaleString()} overdue</span>
+        </dd>
+        <dd className="qp-coverage">As of today</dd>
       </div>
     </dl>
     <div className="qp-charts">
       <section className="qp-card">
         <h3>On-time completion</h3>
+        <p className="qp-chart-subtitle">Estimating completed by the RFQ due date</p>
         <div className="qp-timing">
           <div className={`qp-donut${percentage === null ? ' qp-donut-empty' : ''}`}
             style={{ '--qp-on-time': `${timely}%` } as CSSProperties}>
@@ -242,7 +249,7 @@ function PerformanceCharts({ stats }: { stats: DashboardStats }) {
       </section>
       <section className="qp-card qp-outcomes">
         <h3>Quote outcomes</h3>
-        <p className="qp-chart-subtitle">Decided quotes</p>
+        <p className="qp-chart-subtitle">{monthly ? 'By quote close date' : 'All won and lost quotes'}</p>
         <dl className="qp-bars" style={{ '--qp-count-width': `${chartMaximum.toLocaleString().length}ch` } as CSSProperties}>
           <Outcome label="Won" count={stats.wonCount} maximum={chartMaximum} />
           <Outcome label="Lost" count={stats.lostCount} maximum={chartMaximum} />
@@ -253,6 +260,13 @@ function PerformanceCharts({ stats }: { stats: DashboardStats }) {
         </dl>
       </section>
     </div>
+    <section className="qp-missing-dates" aria-label="Missing dates across all time">
+      <h3>Missing dates <span>All time</span></h3>
+      <dl>
+        <div><dt>Completed quotes missing a completion date</dt><dd>{stats.missingCompletionDateCount.toLocaleString()}</dd></div>
+        <div><dt>Won or lost quotes missing a close date</dt><dd>{stats.missingOutcomeDateCount.toLocaleString()}</dd></div>
+      </dl>
+    </section>
   </>
 }
 

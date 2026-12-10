@@ -30,7 +30,7 @@ public sealed class PastEstimateRevisionImportTests
         var timestamp = new DateTime(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
         const string source = "original-quote";
         db.PastEstimateVersions.Add(new PastEstimateVersion { SourceId = source, QuoteNumber = currentDoc.QuoteNumber,
-            IsCurrent = true, CapturedUtc = timestamp, SourceStamp = "latest", SearchText = "", VersionLabel = "latest",
+            IsCurrent = true, Outcome = currentDoc.Outcome, CapturedUtc = timestamp, SourceStamp = "latest", SearchText = "", VersionLabel = "latest",
             DocumentJson = JsonSerializer.Serialize(currentDoc, PastEstimateRevisionImport.Json) });
         await db.SaveChangesAsync();
         Assert.Equal(new PastRevisionImportResult(1, 0), await PastEstimateRevisionImport.ImportAsync(db, example, timestamp, default));
@@ -55,7 +55,7 @@ public sealed class PastEstimateRevisionImportTests
         await Assert.ThrowsAsync<RevisionImportException>(() => PastEstimateRevisionImport.ImportAsync(db,
             new(1, [badSource]), timestamp, default));
         db.PastEstimateVersions.Add(new() { SourceId = "other-source", QuoteNumber = currentDoc.QuoteNumber,
-            IsCurrent = true, CapturedUtc = timestamp, SourceStamp = "other", SearchText = "", VersionLabel = "other",
+            IsCurrent = true, Outcome = currentDoc.Outcome, CapturedUtc = timestamp, SourceStamp = "other", SearchText = "", VersionLabel = "other",
             DocumentJson = JsonSerializer.Serialize(currentDoc, PastEstimateRevisionImport.Json) });
         await db.SaveChangesAsync();
         var ambiguous = await Assert.ThrowsAsync<RevisionImportException>(() =>

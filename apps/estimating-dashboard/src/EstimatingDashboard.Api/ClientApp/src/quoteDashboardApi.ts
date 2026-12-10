@@ -1,6 +1,6 @@
 import type { ArdaStatus, PersonalQuote, PersonalQuoteStats } from './quoteWorkflowApi'
 
-export type DashboardScope = 'mine' | 'all'
+export type DashboardScope = 'mine' | 'all' | 'unassigned'
 export type DashboardStatus = 'all' | 'active' | 'overdue' | 'completed' | ArdaStatus
 export interface DashboardVendorRfqsOutstanding {
   toSend: number

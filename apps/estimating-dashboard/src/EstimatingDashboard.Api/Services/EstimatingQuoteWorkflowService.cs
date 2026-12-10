@@ -81,15 +81,9 @@ public sealed partial class EstimatingQuoteWorkflowService(
         string QuoteStatus, decimal TotalValue, DateTime? DateToEstimating, DateTime? EstimatingCompletionDate,
         int? Workdays);
 
-    private async Task<EstimatingQuoteWorkflowStatsDto> StatsForRecordsAsync(
-        IReadOnlyList<WorkflowStatsRecord> records, CancellationToken cancellationToken,
-        bool requireCompleteTiming = true)
+    private async Task<ILookup<int, EstimatingQuoteHistoryAuditRecord>> TimingHistoryAsync(
+        int[] missingTiming, CancellationToken cancellationToken)
     {
-        var completed = records.Where(record => record.IsCompleted).ToList();
-        var missingTiming = completed
-            .Where(record => !record.DateToEstimating.HasValue || !record.EstimatingCompletionDate.HasValue)
-            .Select(record => record.Id)
-            .ToArray();
         List<EstimatingQuoteHistoryAuditRecord> dateHistory = missingTiming.Length == 0
             ? []
             : await db.QuoteHistoryAudits.AsNoTracking()
@@ -98,8 +92,18 @@ public sealed partial class EstimatingQuoteWorkflowService(
                     && (audit.FieldName == EstimatingQuoteAuditFields.AssignmentDate
                         || audit.FieldName == EstimatingQuoteAuditFields.CompletionDate))
                 .ToListAsync(cancellationToken);
-        var auditsByQuote = dateHistory.OrderByDescending(audit => audit.ChangedAt).ThenByDescending(audit => audit.Id)
+        return dateHistory.OrderByDescending(audit => audit.ChangedAt).ThenByDescending(audit => audit.Id)
             .ToLookup(audit => audit.QuoteHistoryId);
+    }
+
+    private async Task<EstimatingQuoteWorkflowStatsDto> StatsForRecordsAsync(
+        IReadOnlyList<WorkflowStatsRecord> records, CancellationToken cancellationToken)
+    {
+        var completed = records.Where(record => record.IsCompleted).ToList();
+        var missingTiming = completed
+            .Where(record => !record.DateToEstimating.HasValue || !record.EstimatingCompletionDate.HasValue)
+            .Select(record => record.Id).ToArray();
+        var auditsByQuote = await TimingHistoryAsync(missingTiming, cancellationToken);
         var today = timeProvider.GetLocalNow().Date;
         var completionWorkdays = completed
             .Select(record => CompletionWorkdays(record.DateToEstimating, record.EstimatingCompletionDate,
@@ -112,7 +116,7 @@ public sealed partial class EstimatingQuoteWorkflowService(
         var lost = outcomes[FulcrumQuoteStatuses.Lost];
 
         return new EstimatingQuoteWorkflowStatsDto(
-            completionWorkdays.Count > 0 && (!requireCompleteTiming || completionWorkdays.Count == completed.Count)
+            completionWorkdays.Count > 0 && completionWorkdays.Count == completed.Count
                 ? Math.Round(completionWorkdays.Average(), 1)
                 : null,
             completionWorkdays.Count,

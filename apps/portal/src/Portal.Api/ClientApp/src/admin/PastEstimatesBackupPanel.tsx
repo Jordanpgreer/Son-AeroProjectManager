@@ -27,10 +27,10 @@ export default function PastEstimatesBackupPanel({ accountKey }: { accountKey: s
     <header className="admin-surface-head">
       <div>
         <h2 id="past-estimates-backup">Past Estimates backup</h2>
-        <p>Download all archived quotes, revisions, part lines, quantity prices, and fees.</p>
-        {coverage && <p>{coverage.storedQuotes.toLocaleString()} quotes stored in Arda.{' '}
+        <p>Download Sent, Won, and Lost quotes with their revisions, part lines, quantity prices, and fees.</p>
+        {coverage && <p>{coverage.storedQuotes.toLocaleString()} quotes in Past Estimates.{' '}
           {coverage.lastFullPullQuotes == null ? 'Awaiting the first full Fulcrum pull.'
-            : <>Fulcrum returned {coverage.lastFullPullQuotes.toLocaleString()} quotes in the last full pull
+            : <>Fulcrum returned {coverage.lastFullPullQuotes.toLocaleString()} quotes across all statuses in the last full pull
               {coverage.lastFullPullUtc && <> on {new Date(coverage.lastFullPullUtc).toLocaleString()}</>}.</>}
         </p>}
         {error && <p role="alert">Archive counts could not be loaded. {error}</p>}

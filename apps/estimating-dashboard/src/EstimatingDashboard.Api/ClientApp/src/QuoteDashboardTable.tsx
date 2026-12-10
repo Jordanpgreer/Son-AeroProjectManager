@@ -43,7 +43,7 @@ export default function QuoteDashboardTable({ data, loading, unavailable, localQ
               </th>
               <td className="qd-parts" title={quote.partNumbers.length ? quote.partNumbers.join(', ') : 'Part numbers are not available in the current snapshot'}>{quote.partNumbers.length ? quote.partNumbers.join(', ') : '—'}</td>
               <td className="qd-customer">{quote.customer || '—'}</td>
-              <td>{quote.estimatingRep || 'Unassigned'}</td>
+              <td>{quote.estimatingRep?.trim() || 'Unassigned'}</td>
               <td><span className="qd-status" data-status={quote.ardaStatus ?? 'Untouched'}><i aria-hidden="true" />{quote.ardaStatus ?? 'Untouched'}</span></td>
               <td><span className={`qd-due${quote.isOverdue ? ' is-overdue' : ''}`}>{formatOptionalDate(quote.rfqDueDate?.slice(0, 10) ?? null)}{quote.isOverdue && <small>Overdue</small>}</span></td>
               {quote.isCompleted ? <td className="qd-value">{currency(quote.totalValue)}</td>

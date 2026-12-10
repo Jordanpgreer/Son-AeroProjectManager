@@ -6,10 +6,12 @@ public static class EstimatorSettings
 
     public static string NormalizeKey(string estimatorName) => estimatorName.Trim().ToUpperInvariant();
 
+    public static bool IsUnassigned(string? estimatorName) =>
+        string.IsNullOrWhiteSpace(estimatorName)
+        || string.Equals(estimatorName.Trim(), "Unassigned", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsEligible(string? estimatorName) =>
-        !string.IsNullOrWhiteSpace(estimatorName)
-        && !string.Equals(estimatorName.Trim(), "Unassigned", StringComparison.OrdinalIgnoreCase)
-        && !string.Equals(estimatorName.Trim(), "Sales", StringComparison.OrdinalIgnoreCase);
+        !IsUnassigned(estimatorName) && !string.Equals(estimatorName?.Trim(), "Sales", StringComparison.OrdinalIgnoreCase);
 
     public static bool IsActiveByDefault(string estimatorName) =>
         !string.Equals(estimatorName.Trim(), "Abel", StringComparison.OrdinalIgnoreCase)

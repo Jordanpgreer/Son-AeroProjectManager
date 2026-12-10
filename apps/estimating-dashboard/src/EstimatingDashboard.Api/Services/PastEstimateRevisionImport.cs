@@ -36,7 +36,7 @@ internal static class PastEstimateRevisionImport
         var requestedNumbers = prepared.Select(v => v.QuoteNumber).Distinct().ToArray();
         var keys = prepared.Select(v => v.SourceStamp).Distinct().ToArray();
         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-        var sources = await db.PastEstimateVersions.AsNoTracking().Where(v => v.IsCurrent && requestedNumbers.Contains(v.QuoteNumber))
+        var sources = await PastEstimateQueries.EligibleCurrent(db).Where(v => requestedNumbers.Contains(v.QuoteNumber))
             .Select(v => new { v.SourceId, v.QuoteNumber }).ToListAsync(ct);
         var byNumber = sources.ToLookup(v => v.QuoteNumber, v => v.SourceId);
         foreach (var version in prepared)

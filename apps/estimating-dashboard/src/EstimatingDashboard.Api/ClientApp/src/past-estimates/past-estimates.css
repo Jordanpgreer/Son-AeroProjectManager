@@ -20,10 +20,11 @@
 .pe-archive-list .qd-table-card { background: light-dark(#f9fbfd, var(--surface)); border-radius: 7px; }
 .pe-list-table thead th { height: 34px; padding: 7px 12px; background: light-dark(#e3edf5, var(--surface-2)); color: var(--ink-2); font-size: 13px; font-weight: 650; text-transform: none; letter-spacing: normal; }
 .pe-list-table tbody :is(th,td) { height: 54px; padding: 7px 12px; font-size: 14px; }
-.pe-list-table .qd-openable:is(:hover,:focus-within) { background: var(--steel-tint); }
 .pe-list-table tbody td:last-child { width: 14%; min-width: 128px; }
 .pe-list-table .qd-quote-number { font-size: 15px; }
 .pe-list-table .pe-contact { overflow-wrap: anywhere; max-width: 240px; }
+.pe-list-table mark { border-radius: 2px; background: light-dark(#ffe29a, #f3c568); color: #252017; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.pe-list-table .pe-cell-note { overflow-wrap: anywhere; }
 @media (max-width: 980px) {
   .estimating-app .main-area:has(.pe-page) > .topbar { height: 64px; align-items: center; padding-block: 6px; }
   .main-area:has(.pe-page) .mobile-page-nav { top: 64px; }

@@ -1,5 +1,5 @@
-import { Bookmark, Check, ClipboardCheck, FilePenLine, Send, Tag, X } from 'lucide-react'
-import { money } from './archive'
+import { Check, Send, X } from 'lucide-react'
+import { money, pastEstimateOutcomes } from './archive'
 import './past-estimate-status-cards.css'
 
 export interface PastEstimateStatus {
@@ -16,27 +16,18 @@ interface Props {
   error?: string
 }
 
-const standardStatuses = new Map([
-  ['Draft', FilePenLine],
-  ['Needs Approval', Bookmark],
-  ['Approved', ClipboardCheck],
-  ['Sent', Send],
-  ['Won', Check],
-  ['Lost', X],
-])
+const statusIcons = { Sent: Send, Won: Check, Lost: X }
 
 export default function PastEstimateStatusCards({ statuses, selected, onSelect, loading, error }: Props) {
   const summaries = new Map(statuses.map(status => [status.outcome, status]))
-  const outcomes = new Set([...standardStatuses.keys(), ...summaries.keys()])
-  if (selected) outcomes.add(selected)
 
   return (
     <div className="pe-status-overview" role="group" aria-label="Filter quotes by status" aria-busy={loading}>
       <div className="pe-status-cards">
-        {Array.from(outcomes, outcome => {
+        {pastEstimateOutcomes.map(outcome => {
           const summary = summaries.get(outcome)
           const count = loading || error ? null : summary?.count ?? 0
-          const Icon = standardStatuses.get(outcome) ?? Tag
+          const Icon = statusIcons[outcome]
           const active = selected === outcome
           return (
             <button

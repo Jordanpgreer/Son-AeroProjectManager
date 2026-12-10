@@ -81,8 +81,12 @@ export function ProjectPicker({
   disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
+  const [menuMounted, setMenuMounted] = useState(false)
   const [query, setQuery] = useState('')
   const rootRef = useRef<HTMLDivElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
   const isCompletedProject = project.status === 'Complete'
   const availableProjects = useMemo(
     () => projects.filter((item) => (item.status === 'Complete') === isCompletedProject),
@@ -101,12 +105,29 @@ export function ProjectPicker({
   const projectTypeLabel = isCompletedProject ? 'completed' : 'active'
 
   useEffect(() => {
+    if (open) {
+      searchRef.current?.focus()
+      return
+    }
+    if (!menuMounted) return
+    let cancelled = false
+    const transitions = menuRef.current?.getAnimations?.() ?? []
+    void Promise.allSettled(transitions.map((transition) => transition.finished)).then(() => {
+      if (!cancelled) setMenuMounted(false)
+    })
+    return () => { cancelled = true }
+  }, [open, menuMounted])
+
+  useEffect(() => {
     if (!open) return
     const closeOnOutsideClick = (event: MouseEvent) => {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false)
     }
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      if (event.key === 'Escape') {
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
     }
     document.addEventListener('mousedown', closeOnOutsideClick)
     document.addEventListener('keydown', closeOnEscape)
@@ -134,11 +155,15 @@ export function ProjectPicker({
       <button
         type="button"
         className="project-picker-trigger"
+        ref={triggerRef}
         aria-haspopup="listbox"
         aria-expanded={open}
         disabled={disabled}
         title={disabled ? 'Finish editing before switching projects' : 'Select a project'}
-        onClick={() => setOpen((current) => !current)}
+        onClick={() => {
+          setMenuMounted(true)
+          setOpen((current) => !current)
+        }}
       >
         <span>
           <strong className="technical-id">{project.programName}</strong>
@@ -146,15 +171,15 @@ export function ProjectPicker({
         </span>
         <ChevronDown size={16} />
       </button>
-      {open && (
-        <div className="project-picker-menu">
+      {menuMounted && (
+        <div ref={menuRef} className="project-picker-menu" data-open={open} inert={!open}>
           <label className="project-picker-search">
             <Search size={15} />
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder={`Search ${projectTypeLabel} projects`}
-              autoFocus
+              ref={searchRef}
             />
           </label>
           <div className="project-picker-results" role="listbox" aria-label={`${isCompletedProject ? 'Completed' : 'Active'} projects`}>

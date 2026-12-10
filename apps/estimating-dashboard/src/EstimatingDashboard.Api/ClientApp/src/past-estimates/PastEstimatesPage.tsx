@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, ListFilter, Search, X } from 'lucide-react'
-import { archiveLink, money, type ArchiveFilters, type ArchiveList } from './archive'
+import { archiveLink, money, normalizeArchiveHash, type ArchiveFilters, type ArchiveList } from './archive'
 import PastEstimateStatusCards, { type PastEstimateStatus } from './PastEstimateStatusCards'
 import { useArchiveRequest } from './useArchiveRequest'
 import PastEstimateDetail from './PastEstimateDetail'
 import RevisionImport from './RevisionImport'
 import ArchiveProgressIndicator from '../ArchiveProgressIndicator'
+import HighlightText from '../HighlightText'
 import './past-estimates.css'
 
 const filters = [
@@ -14,12 +15,29 @@ const filters = [
   ['salesPerson', 'Salesperson', 'salesPeople'],
 ] as const
 
+function sameSearchScope(lastUrl: string, query: URLSearchParams) {
+  const previous = new URLSearchParams(lastUrl.split('?')[1])
+  const current = new URLSearchParams(query)
+  if (previous.get('search') === current.get('search') || Number(current.get('page')) > 1) return false
+  for (const params of [previous, current]) {
+    params.delete('search')
+    params.delete('page')
+    params.sort()
+  }
+  return previous.toString() === current.toString()
+}
+
 export default function PastEstimatesPage({ canUpload, accountKey }: { canUpload: boolean; accountKey: string }) {
-  const [hash, setHash] = useState(window.location.hash)
+  const [hash, setHash] = useState(() => normalizeArchiveHash(window.location.hash))
   const [captureRevision, setCaptureRevision] = useState(0)
   const captured = useCallback(() => setCaptureRevision(value => value + 1), [])
   useEffect(() => {
-    const update = () => setHash(window.location.hash)
+    const update = () => {
+      const next = normalizeArchiveHash(window.location.hash)
+      if (next !== window.location.hash) window.history.replaceState(window.history.state, '', next)
+      setHash(next)
+    }
+    update()
     window.addEventListener('hashchange', update)
     return () => window.removeEventListener('hashchange', update)
   }, [])
@@ -52,7 +70,19 @@ function ArchiveResults({ params, change, captureRevision }: { params: URLSearch
   const summary = useArchiveRequest<{ statuses: PastEstimateStatus[] }>(badRange ? null : '/api/past-estimates/summary?' + summaryQuery.toString(), 200, captureRevision)
   const outcome = params.get('outcome') ?? ''
   const search = params.get('search') ?? ''
+  const term = search.trim()
+  const foldedTerm = term.toUpperCase()
+  const matches = (value: string | null) => Boolean(foldedTerm && value?.toUpperCase().includes(foldedTerm))
+  const highlight = (value: string | number) => <HighlightText value={value} query={term} />
   const data = list.data
+  // Keep known matches visible while the server searches every page and the archived descriptions.
+  const previous = list.lastResponse
+  const pendingItems = !data && !badRange && !list.error && previous?.data && sameSearchScope(previous.url, query)
+    ? previous.data.items.filter(row => !term || [String(row.quoteNumber), row.customer, row.contact, row.salesPerson,
+      row.outcome, row.estimator, row.rfqReference, ...row.partNumbers,
+      ...(row.partSearchMatches ?? []).flatMap(part => [part.revision, part.description])].some(matches))
+    : []
+  const items = data?.items ?? pendingItems
   const lastPage = data ? Math.max(1, Math.ceil(data.totalCount / data.pageSize)) : 1
   const filtered = Boolean(search || outcome || activeFilterCount)
 
@@ -89,26 +119,34 @@ function ArchiveResults({ params, change, captureRevision }: { params: URLSearch
     <div className="qd-table-card">
       {badRange ? <p className="qd-empty" role="status">The end date must be on or after the start date.</p>
         : list.error ? <div className="qd-empty" role="alert">{list.error}<button className="qd-secondary-button" onClick={list.retry}>Retry</button></div>
-        : !data ? <div className="qd-empty" role="status">Loading past estimates…</div>
-        : !data.items.length ? <div className="qd-empty" role="status"><strong>No past estimates found</strong>{params.size ? <a href="#/past-estimates">Show all estimates</a> : 'Archived quotes will appear here after the Fulcrum sync.'}</div>
+        : !data && !items.length ? <div className="qd-empty" role="status">{term ? 'Searching past estimates…' : 'Loading past estimates…'}</div>
+        : !items.length ? <div className="qd-empty" role="status"><strong>No past estimates found</strong>{params.size ? <a href="#/past-estimates">Show all past estimates</a> : 'Sent, won, and lost quotes appear here after a Fulcrum sync.'}</div>
         : <div className="qd-table-scroll"><table className="qd-table pe-list-table" aria-label="Past estimates">
           <thead><tr>{['Quote number', 'Customer', 'Customer contact', 'Salesperson', 'Part number', 'Total', 'Status'].map(field => <th scope="col" className={field === 'Total' ? 'qd-value' : undefined} key={field}>{field}</th>)}</tr></thead>
-          <tbody>{data.items.map(row => {
+          <tbody>{items.map(row => {
             const href = archiveLink(params, { quote: row.id })
             return <tr key={row.id} className="qd-openable" onClick={event => {
               if (event.target instanceof Element && event.target.closest('a')) return
               if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || window.getSelection()?.type === 'Range') return
               window.location.hash = href
             }}>
-              <th scope="row"><span className="qd-quote-number"><a href={href} aria-label={`Open quote ${row.quoteNumber}`}>#{row.quoteNumber}</a></span>
-                {row.priority && <span className="pe-cell-note">{row.priority}</span>}</th>
-              <td className="qd-customer">{row.customer || '—'}</td>
-              <td className="pe-contact">{row.contact || row.contactEmail || '—'}
+              <th scope="row"><span className="qd-quote-number"><a href={href} aria-label={`Open quote ${row.quoteNumber}`}>#{highlight(row.quoteNumber)}</a></span>
+                {row.priority && <span className="pe-cell-note">{row.priority}</span>}
+                {row.rfqReference && matches(row.rfqReference) && <span className="pe-cell-note">RFQ · {highlight(row.rfqReference)}</span>}</th>
+              <td className="qd-customer">{row.customer ? highlight(row.customer) : '—'}</td>
+              <td className="pe-contact">{row.contact ? highlight(row.contact) : row.contactEmail || '—'}
                 {row.contact && row.contactEmail && <span className="pe-cell-note">{row.contactEmail}</span>}</td>
-              <td>{row.salesPerson ? <span className="pe-seller"><span className="pe-initials" aria-hidden="true">{sellerInitials(row.salesPerson)}</span>{row.salesPerson}</span> : '—'}</td>
-              <td className="qd-parts">{row.partNumbers.join(', ') || '—'}</td>
+              <td>{row.salesPerson ? <span className="pe-seller"><span className="pe-initials" aria-hidden="true">{sellerInitials(row.salesPerson)}</span><span>{highlight(row.salesPerson)}</span></span> : '—'}
+                {row.estimator && matches(row.estimator) && <span className="pe-cell-note">Estimator · {highlight(row.estimator)}</span>}</td>
+              <td className="qd-parts">{row.partNumbers.length ? highlight(row.partNumbers.join(', ')) : '—'}
+                {term && row.partSearchMatches?.filter(part => matches(part.revision) || matches(part.description)).map((part, index) => <span className="pe-cell-note" key={index}>
+                  {row.partNumbers.length > 1 && part.partNumber && <>{part.partNumber} · </>}
+                  {part.revision && <>Rev {highlight(part.revision)}</>}
+                  {part.revision && part.description && ' · '}
+                  {part.description && highlight(part.description)}
+                </span>)}</td>
               <td className="qd-value">{money(row.totalValue, row.currency)}</td>
-              <td><span className="pe-status-chip" data-outcome={row.outcome}><i aria-hidden="true" />{row.outcome || 'Unspecified'}</span></td>
+              <td><span className="pe-status-chip" data-outcome={row.outcome}><i aria-hidden="true" /><span>{row.outcome ? highlight(row.outcome) : 'Unspecified'}</span></span></td>
             </tr>
           })}</tbody>
         </table></div>}
@@ -120,6 +158,7 @@ function ArchiveResults({ params, change, captureRevision }: { params: URLSearch
         <button disabled={data.page >= lastPage} onClick={() => change({ page: String(data.page + 1) })}>Next<ChevronRight size={16} /></button>
         </nav>}
       </div>}
+      {!data && pendingItems.length > 0 && <div className="pe-list-footer" role="status">Searching past estimates…</div>}
     </div>
   </section>
 }

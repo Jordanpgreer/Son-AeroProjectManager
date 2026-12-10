@@ -9,6 +9,7 @@ public sealed class EstimatingQuoteHistoryRecord
     public string? CustomerContact { get; set; }
     public string SalesPerson { get; set; } = string.Empty;
     public string QuoteStatus { get; set; } = string.Empty;
+    public DateTime? OutcomeDate { get; set; }
     public string? RfqReferenceNumber { get; set; }
     public string EstimatingRep { get; set; } = string.Empty;
     public decimal TotalValue { get; set; }

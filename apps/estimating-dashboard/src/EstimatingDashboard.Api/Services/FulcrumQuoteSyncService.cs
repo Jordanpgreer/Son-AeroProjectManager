@@ -348,7 +348,7 @@ internal static class FulcrumQuoteMapper
                 FirstText(snapshot.Report?.SalesPersonName, current?.SalesPerson, "Unassigned"),
                 FulcrumQuoteStatuses.Normalize(FirstText(snapshot.Report?.Status, quote.Status, current?.QuoteStatus, "Unknown")),
                 rfqReference.Found ? rfqReference.Value : current?.RfqReferenceNumber,
-                FirstText(estimator.Value, current?.EstimatingRep, "Unassigned"),
+                FirstText(estimator.Value, "Unassigned"),
                 snapshot.Report?.TotalInPrimaryCurrency
                     ?? quote.TotalInPrimaryCurrency
                     ?? current?.TotalValue
@@ -364,7 +364,9 @@ internal static class FulcrumQuoteMapper
                 filePaths.FirstOrDefault(),
                 updateQuoteFolderPath: quote.InternalNotes.ValueKind != JsonValueKind.Undefined,
                 fulcrumFilePathsJson: JsonSerializer.Serialize(filePaths),
-                updateFulcrumFilePaths: quote.InternalNotes.ValueKind != JsonValueKind.Undefined));
+                updateFulcrumFilePaths: quote.InternalNotes.ValueKind != JsonValueKind.Undefined,
+                outcomeDate: snapshot.Report?.ClosedDate?.Date,
+                updateOutcomeDate: snapshot.Report?.HasClosedDate == true));
         }
         return new FulcrumQuoteMappingResult(rows, warnings);
     }

@@ -35,8 +35,12 @@ public sealed partial class EstimatingQuoteWorkflowService
         var stored = await query.ToListAsync(ct);
         bool IsMine(EstimatingQuoteHistoryRecord record) => EstimatingEstimatorIdentity.MatchesUnambiguously(
             record.EstimatingRep, knownNames, access);
-        var cohort = stored.Where(record => selection.Scope == "mine" ? IsMine(record)
-            : estimatorKey is null || EstimatorSettings.NormalizeKey(record.EstimatingRep) == estimatorKey).ToList();
+        var cohort = stored.Where(record => selection.Scope switch
+        {
+            "mine" => IsMine(record),
+            "unassigned" => EstimatorSettings.IsUnassigned(record.EstimatingRep),
+            _ => estimatorKey is null || EstimatorSettings.NormalizeKey(record.EstimatingRep) == estimatorKey
+        }).ToList();
         var today = timeProvider.GetLocalNow().Date;
         var stats = await DashboardStatsAsync(cohort.Select(record => new DashboardStatsRecord(
             record.Id, record.EstimatingRep, record.IsCompleted, record.QuoteStatus, record.TotalValue,
@@ -103,28 +107,59 @@ public sealed partial class EstimatingQuoteWorkflowService
         // Project only the fields needed for performance, leaving quote details and imported line JSON out.
         var records = await db.QuoteHistory.AsNoTracking().Select(record => new DashboardStatsRecord(
             record.Id, record.EstimatingRep, record.IsCompleted, record.QuoteStatus, record.TotalValue,
-            record.DateToEstimating, record.EstimatingCompletionDate, record.Workdays, record.RfqDueDate)).ToListAsync(ct);
+            record.DateToEstimating, record.EstimatingCompletionDate, record.Workdays, record.RfqDueDate, record.OutcomeDate)).ToListAsync(ct);
         var knownNames = records.Select(record => record.EstimatingRep).Distinct(StringComparer.Ordinal).ToList();
         var estimators = canViewTeam ? PerformanceEstimators(knownNames) : [];
         var estimatorKey = ResolveEstimator(estimator, estimators);
 
-        // The roster and identity matching use all history, even when the metrics use only one RFQ due month.
-        var period = performanceMonth is { } selectedMonth
-            ? records.Where(record => record.RfqDueDate is { } due
-                && due.Year == selectedMonth.Year && due.Month == selectedMonth.Month)
-            : records;
         var cohort = scope == "mine"
-            ? period.Where(record => EstimatingEstimatorIdentity.MatchesUnambiguously(record.EstimatingRep, knownNames, access))
-            : period.Where(record => EstimatorSettings.IsEligible(record.EstimatingRep)
+            ? records.Where(record => EstimatingEstimatorIdentity.MatchesUnambiguously(record.EstimatingRep, knownNames, access))
+            : records.Where(record => EstimatorSettings.IsEligible(record.EstimatingRep)
                 && (estimatorKey is null || EstimatorSettings.NormalizeKey(record.EstimatingRep) == estimatorKey));
-        var stats = await DashboardStatsAsync(cohort.ToList(), timeProvider.GetLocalNow().Date, ct,
-            requireCompleteTiming: false);
+        var stats = await PerformanceStatsAsync(cohort.ToList(), performanceMonth, timeProvider.GetLocalNow().Date, ct);
         return new(stats, estimators);
+    }
+
+    private async Task<EstimatingQuoteDashboardStatsDto> PerformanceStatsAsync(
+        IReadOnlyList<DashboardStatsRecord> records, DateTime? month, DateTime today, CancellationToken ct)
+    {
+        bool ValidEventDate(DateTime? date) => date.HasValue && date.Value.Date > DateTime.MinValue && date.Value.Date <= today;
+        bool InPeriod(DateTime? date) => !month.HasValue || (ValidEventDate(date)
+            && date!.Value.Year == month.Value.Year && date.Value.Month == month.Value.Month);
+
+        var completed = records.Where(row => row.IsCompleted).ToList();
+        var incompleteTiming = completed.Where(row => !row.DateToEstimating.HasValue || !row.EstimatingCompletionDate.HasValue)
+            .Select(row => row.Id).ToArray();
+        var history = await TimingHistoryAsync(incompleteTiming, ct);
+        DateTime? SourceDate(int id, string field) => AuditedDate(history[id].FirstOrDefault(a => a.FieldName == field)?.NewValue);
+
+        var withDates = completed.Select(row => row with
+        {
+            DateToEstimating = row.DateToEstimating ?? SourceDate(row.Id, EstimatingQuoteAuditFields.AssignmentDate),
+            EstimatingCompletionDate = row.EstimatingCompletionDate ?? SourceDate(row.Id, EstimatingQuoteAuditFields.CompletionDate)
+        }).ToList();
+        var completions = withDates.Where(row => InPeriod(row.EstimatingCompletionDate)).ToList();
+        var durations = completions.Select(row => CompletionWorkdays(row.DateToEstimating, row.EstimatingCompletionDate,
+                recordedWorkdays: null, dateHistory: [], today))
+            .Where(days => days.HasValue).Select(days => (decimal)days!.Value).ToList();
+        var measured = completions.Where(row => ValidOnTimeDates(row, today)).ToList();
+        var onTime = measured.Count(row => row.EstimatingCompletionDate!.Value.Date <= row.RfqDueDate!.Value.Date);
+
+        var decisions = records.Where(row => FulcrumQuoteStatuses.Normalize(row.QuoteStatus) is FulcrumQuoteStatuses.Won or FulcrumQuoteStatuses.Lost).ToList();
+        var outcomes = decisions.Where(row => InPeriod(row.OutcomeDate)).ToLookup(row => FulcrumQuoteStatuses.Normalize(row.QuoteStatus));
+        var won = outcomes[FulcrumQuoteStatuses.Won];
+        var lost = outcomes[FulcrumQuoteStatuses.Lost];
+        return new(durations.Count == 0 ? null : Math.Round(durations.Average(), 1), durations.Count,
+            won.Count(), lost.Count(), completions.Count, won.Sum(row => row.TotalValue), lost.Sum(row => row.TotalValue),
+            records.Count(row => !row.IsCompleted), records.Count(row => IsDashboardOverdue(row.IsCompleted, row.RfqDueDate, today)),
+            onTime, measured.Count, measured.Count == 0 ? null : Math.Round(100m * onTime / measured.Count, 1),
+            completions.Count - measured.Count, withDates.Count(row => !ValidEventDate(row.EstimatingCompletionDate)),
+            decisions.Count(row => !ValidEventDate(row.OutcomeDate)));
     }
 
     private static void ValidateEstimatorScope(string scope, string? estimator, bool canViewTeam)
     {
-        if (!canViewTeam && (scope == "all" || estimator is not null))
+        if (!canViewTeam && (scope != "mine" || estimator is not null))
             throw new EstimatingQuoteWorkflowForbiddenException();
         if (estimator is not null && (scope != "all" || !EstimatorSettings.IsEligible(estimator)
             || estimator.Length > EstimatorSettings.NameMaxLength || estimator.Any(char.IsControl)))
@@ -147,14 +182,14 @@ public sealed partial class EstimatingQuoteWorkflowService
 
     private sealed record DashboardStatsRecord(int Id, string EstimatingRep, bool IsCompleted,
         string QuoteStatus, decimal TotalValue, DateTime? DateToEstimating, DateTime? EstimatingCompletionDate,
-        int? Workdays, DateTime? RfqDueDate);
+        int? Workdays, DateTime? RfqDueDate, DateTime? OutcomeDate = null);
 
     private async Task<EstimatingQuoteDashboardStatsDto> DashboardStatsAsync(
-        IReadOnlyList<DashboardStatsRecord> records, DateTime today, CancellationToken ct, bool requireCompleteTiming = true)
+        IReadOnlyList<DashboardStatsRecord> records, DateTime today, CancellationToken ct)
     {
         var baseStats = await StatsForRecordsAsync(records.Select(record => new WorkflowStatsRecord(
             record.Id, record.EstimatingRep, record.IsCompleted, record.QuoteStatus, record.TotalValue,
-            record.DateToEstimating, record.EstimatingCompletionDate, record.Workdays)).ToList(), ct, requireCompleteTiming);
+            record.DateToEstimating, record.EstimatingCompletionDate, record.Workdays)).ToList(), ct);
         var measured = records.Where(record => record.IsCompleted && ValidOnTimeDates(record, today)).ToList();
         var onTime = measured.Count(record => record.EstimatingCompletionDate!.Value.Date <= record.RfqDueDate!.Value.Date);
         return new(baseStats.AverageCompletionWorkdays, baseStats.CompletionSampleSize, baseStats.WonCount,
@@ -196,7 +231,7 @@ public sealed partial class EstimatingQuoteWorkflowService
     private static DashboardSelection ValidateDashboard(string? scope, string? from, string? to,
         string? search, string? status, int page, int pageSize)
     {
-        scope = NormalizeDashboardScope(scope);
+        scope = NormalizeDashboardScope(scope, allowUnassigned: true);
         static DateTime? ParseDate(string? value)
         {
             if (value is null) return null;
@@ -217,10 +252,11 @@ public sealed partial class EstimatingQuoteWorkflowService
         return new(scope, first, last, search, status, Math.Clamp(page, 1, 1000000), Math.Clamp(pageSize, 1, 100));
     }
 
-    private static string NormalizeDashboardScope(string? scope)
+    private static string NormalizeDashboardScope(string? scope, bool allowUnassigned = false)
     {
         scope = string.IsNullOrWhiteSpace(scope) ? "mine" : scope.Trim().ToLowerInvariant();
-        if (scope is not ("mine" or "all")) throw new EstimatingQuoteWorkflowValidationException("Choose mine or all for the quote scope.");
+        if (scope is not ("mine" or "all") && !(allowUnassigned && scope == "unassigned"))
+            throw new EstimatingQuoteWorkflowValidationException("Choose an available quote scope.");
         return scope;
     }
 

@@ -53,7 +53,7 @@ public sealed class PastEstimateProgressTests
         Assert.Equal(2, done.Run.ProcessedQuotes);
         Assert.Equal(2, done.Run.SucceededQuotes);
         Assert.Equal(0, done.Run.FailedQuotes);
-        Assert.Equal(2, done.StoredQuotes);
+        Assert.Equal(1, done.StoredQuotes);
         Assert.Equal(done.Run.CompletedAt, done.LastSuccessfulAt);
         var requests = fixture.HttpHandler.Requests;
 
@@ -62,7 +62,7 @@ public sealed class PastEstimateProgressTests
         await sync.RunScheduledAsync(fixture.Clock.Now, default);
         var next = await fixture.Read();
         Assert.Equal("scheduled", next.Run!.Trigger);
-        Assert.Equal("queued", next.Run.State); // Global stored count already equals total: that is not proof.
+        Assert.Equal("queued", next.Run.State);
         Assert.Equal(0, next.Run.ProcessedQuotes);
         Assert.Equal(done.LastSuccessfulAt, next.LastSuccessfulAt);
         await fixture.Worker.ProcessAsync(await fixture.Take(), Admit, default);
@@ -94,7 +94,7 @@ public sealed class PastEstimateProgressTests
         var recovered = await fixture.Read();
         Assert.Equal("completed", recovered.Run!.State);
         Assert.Equal(2, recovered.Run.SucceededQuotes);
-        Assert.Equal(2, recovered.StoredQuotes);
+        Assert.Equal(1, recovered.StoredQuotes);
         Assert.NotNull(recovered.LastSuccessfulAt);
     }
 
@@ -288,7 +288,7 @@ public sealed class PastEstimateProgressTests
     private static EnterpriseQuotePullResult FullPull()
     {
         var snapshots = Enumerable.Range(1, 2).Select(number => new FulcrumQuoteSnapshot(
-            new FulcrumQuoteDto("q" + number, 5000 + number, "customer", "open", 100, null, null,
+            new FulcrumQuoteDto("q" + number, 5000 + number, "customer", number == 1 ? "Sent" : "Draft", 100, null, null,
                 ModifiedUtc: DateTimeOffset.Parse("2026-12-01T00:00:00Z")), null)).ToArray();
         var rows = FulcrumQuoteMapper.Map(snapshots, new Dictionary<int, EstimatingQuoteHistoryRecord>(), new FulcrumQuoteSyncOptions()).Rows;
         return new(rows, 2, [], snapshots);

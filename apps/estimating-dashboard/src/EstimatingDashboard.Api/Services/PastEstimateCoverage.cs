@@ -8,7 +8,7 @@ internal sealed record PastEstimateCoverage(int StoredQuotes, int? LastFullPullQ
     internal static async Task<PastEstimateCoverage> ReadAsync(EstimatingAccessDbContext db, CancellationToken ct,
         int? storedCount = null)
     {
-        var stored = storedCount ?? await db.PastEstimateVersions.CountAsync(version => version.IsCurrent, ct);
+        var stored = storedCount ?? await PastEstimateQueries.EligibleCurrent(db).CountAsync(ct);
         // SQLite's EF provider cannot order DateTimeOffset. The persisted completion stamps are always UTC.
         const string predicate = """
             FROM FulcrumQuoteSyncRuns

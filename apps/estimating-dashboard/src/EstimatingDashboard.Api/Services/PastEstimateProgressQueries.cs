@@ -17,7 +17,7 @@ internal static class PastEstimateProgressQueries
         UniversalFulcrumSyncOptions options, TimeProvider clock, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var stored = await db.PastEstimateVersions.CountAsync(row => row.IsCurrent, ct);
+        var stored = await PastEstimateQueries.EligibleCurrent(db).CountAsync(ct);
         var runs = db.Set<PastEstimateSyncProgress>().AsNoTracking();
         var successful = await runs.Where(row => row.State == "completed")
             .OrderByDescending(row => row.CompletedAt).Select(row => row.CompletedAt).FirstOrDefaultAsync(ct);

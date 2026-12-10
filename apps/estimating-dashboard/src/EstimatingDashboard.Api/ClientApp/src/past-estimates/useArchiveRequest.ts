@@ -30,5 +30,5 @@ export function useArchiveRequest<T>(url: string | null, delay = 0, refreshToken
     setAttempt(current => current + 1)
   }
   return { data: result?.url === url ? result?.data : undefined, error: result?.url === url ? result?.error : undefined,
-    retry, refresh: () => setAttempt(current => current + 1) }
+    lastResponse: result, retry, refresh: () => setAttempt(current => current + 1) }
 }

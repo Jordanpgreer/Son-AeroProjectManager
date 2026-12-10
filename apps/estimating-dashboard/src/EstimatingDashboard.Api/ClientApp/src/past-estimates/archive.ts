@@ -13,6 +13,7 @@ export interface PastEstimateRow {
   totalValue: number | null
   currency: string | null
   partNumbers: string[]
+  partSearchMatches: { partNumber: string | null; revision: string | null; description: string | null }[]
 }
 
 export interface ArchiveList {
@@ -27,6 +28,19 @@ export interface ArchiveFilters {
   customers: string[]
   estimators: string[]
   salesPeople: string[]
+}
+
+export const pastEstimateOutcomes = ['Sent', 'Won', 'Lost'] as const
+
+export function normalizeArchiveHash(hash: string) {
+  const [path, query] = hash.split('?')
+  if (path !== '#/past-estimates') return hash
+  const params = new URLSearchParams(query)
+  const requested = params.get('outcome')
+  if (requested === null) return hash
+  const outcome = pastEstimateOutcomes.find(value => value.toLowerCase() === requested.trim().toLowerCase())
+  if (outcome === requested) return hash
+  return archiveLink(params, outcome ? { outcome } : { outcome: null, page: null })
 }
 
 export interface ArchiveVersion {

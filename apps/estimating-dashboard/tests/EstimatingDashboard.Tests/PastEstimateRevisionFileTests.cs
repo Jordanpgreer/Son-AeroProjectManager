@@ -32,6 +32,10 @@ public sealed class PastEstimateRevisionFileTests
             Sha256 = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes))
         };
         db.PastEstimateRevisionFiles.Add(file);
+        var quote = new PastEstimateVersion { SourceId = file.SourceId, IsCurrent = true, QuoteNumber = 42,
+            Outcome = "Sent", CapturedUtc = DateTime.UtcNow, SourceStamp = "latest", SearchText = "",
+            VersionLabel = "latest", DocumentJson = "{}" };
+        db.PastEstimateVersions.Add(quote);
         await db.SaveChangesAsync();
         var builder = WebApplication.CreateBuilder();
         builder.Services.AddAuthorization();
@@ -53,6 +57,11 @@ public sealed class PastEstimateRevisionFileTests
         await get.RequestDelegate!(ctx);
         Assert.Equal(200, ctx.Response.StatusCode);
         Assert.Equal(bytes, ((MemoryStream)ctx.Response.Body).ToArray());
+        quote.Outcome = "Draft";
+        await db.SaveChangesAsync();
+        ctx.Response.Body = new MemoryStream();
+        await get.RequestDelegate!(ctx);
+        Assert.Equal(404, ctx.Response.StatusCode);
     }
 
     [Fact]

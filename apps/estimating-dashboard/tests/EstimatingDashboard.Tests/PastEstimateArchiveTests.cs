@@ -13,6 +13,46 @@ namespace EstimatingDashboard.Tests;
 
 public sealed class PastEstimateArchiveTests
 {
+    [Theory]
+    [InlineData("Won")]
+    [InlineData("Lost")]
+    public async Task Later_pulls_move_the_same_quote_into_and_between_past_estimate_statuses(string finalStatus)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new EstimatingAccessDbContext(new DbContextOptionsBuilder<EstimatingAccessDbContext>()
+            .UseSqlite(connection).Options);
+        await PastEstimateSchema.InitializeAsync(db);
+        using var http = new HttpClient(new Handler());
+        var settings = new FulcrumQuoteSyncOptions();
+        var archive = new PastEstimateArchive(db,
+            new FulcrumQuoteGenerationClient(http, Options.Create(settings), new Credentials()),
+            new TestClock(), NullLogger<PastEstimateArchive>.Instance);
+        var modified = new DateTimeOffset(2026, 11, 23, 0, 0, 0, TimeSpan.Zero);
+
+        async Task PullAsync(string status)
+        {
+            var quote = new FulcrumQuoteDto("q", 4820, "c", status, 100m, null, null, ModifiedUtc: modified);
+            var snapshot = new FulcrumQuoteSnapshot(quote, null);
+            var mapping = FulcrumQuoteMapper.Map([snapshot], new Dictionary<int, EstimatingQuoteHistoryRecord>(), settings);
+            await archive.RefreshAsync([snapshot], mapping.Rows, default);
+        }
+
+        await PullAsync("Approved");
+        Assert.Empty(await PastEstimateQueries.EligibleCurrent(db).ToListAsync());
+        await PullAsync("Sent");
+        var sent = await PastEstimateQueries.EligibleCurrent(db).SingleAsync();
+        Assert.Equal("Sent", sent.Outcome);
+        await PullAsync(finalStatus);
+        await PullAsync(finalStatus);
+        var latest = await PastEstimateQueries.EligibleCurrent(db).SingleAsync();
+        Assert.Equal(sent.SourceId, latest.SourceId);
+        Assert.Equal(finalStatus, latest.Outcome);
+        Assert.Contains(await db.PastEstimateVersions.AsNoTracking().Where(v => v.SourceId == latest.SourceId).ToListAsync(),
+            version => version.Id == sent.Id && !version.IsCurrent && version.Outcome == "Sent");
+        Assert.Equal(1, await db.PastEstimateVersions.CountAsync(v => v.SourceId == latest.SourceId && v.Outcome == finalStatus));
+    }
+
     [Fact]
     public async Task Closed_quote_keeps_prior_capture_after_changes_and_failed_reads()
     {
@@ -39,7 +79,7 @@ public sealed class PastEstimateArchiveTests
             ShippingAddresses: Element("""[{"name":"Receiving","address1":"13 Dock"},{"name":"Warehouse","address1":"27 Dock"}]"""),
             PaymentTerms: Element("""{"name":"Net 30"}"""), CreatedUtc: modified.AddDays(-6));
         var report = new FulcrumQuoteReportDto("q", 4820, "Customer", "Sales", "Won", 13856.20m,
-            QuotedDate: modified, ClosedDate: modified, Discount: 40m, Priority: "Moderate");
+            QuotedDate: modified, Discount: 40m, Priority: "Moderate") { ClosedDate = modified };
         var snapshot = new FulcrumQuoteSnapshot(quote, report);
         var row = Assert.Single(FulcrumQuoteMapper.Map([snapshot], new Dictionary<int, EstimatingQuoteHistoryRecord>(), settings).Rows);
 

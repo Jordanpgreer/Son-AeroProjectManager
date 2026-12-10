@@ -15,7 +15,7 @@ internal static class PastEstimateRevisionFileEndpoints
         files.MapGet("", async (string id, EstimatingAccessDbContext db, IOptions<FulcrumQuoteSyncOptions> options,
             CancellationToken ct) =>
         {
-            var quote = await db.PastEstimateVersions.Where(v => v.SourceId == id && v.IsCurrent)
+            var quote = await PastEstimateQueries.EligibleCurrent(db).Where(v => v.SourceId == id)
                 .Select(v => (int?)v.QuoteNumber).SingleOrDefaultAsync(ct);
             if (quote is null) return Results.NotFound();
             var sourceUrl = FulcrumQuoteLinkResolver.BuildRecordUrl(options.Value.QuoteUrlTemplate, id, quote.Value);
@@ -27,8 +27,9 @@ internal static class PastEstimateRevisionFileEndpoints
         files.MapGet("/{fileId:long}", async (string id, long fileId, bool? download,
             HttpContext context, EstimatingAccessDbContext db, CancellationToken ct) =>
         {
+            var eligibleSources = PastEstimateQueries.EligibleCurrent(db).Select(v => v.SourceId);
             var file = await db.PastEstimateRevisionFiles.AsNoTracking()
-                .FirstOrDefaultAsync(f => f.SourceId == id && f.Id == fileId, ct);
+                .FirstOrDefaultAsync(f => f.SourceId == id && f.Id == fileId && eligibleSources.Contains(f.SourceId), ct);
             if (file is null) return Results.NotFound();
             context.Response.Headers.CacheControl = "private, no-store";
             context.Response.Headers.XContentTypeOptions = "nosniff";

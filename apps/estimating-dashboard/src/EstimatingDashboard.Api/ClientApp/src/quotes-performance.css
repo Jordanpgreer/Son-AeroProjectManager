@@ -79,13 +79,6 @@
   background: var(--steel-tint);
 }
 
-.qp-period-description {
-  max-width: 32ch;
-  margin: 6px 0 0 auto;
-  color: var(--muted);
-  font-size: 13px;
-}
-
 .qp-period-picker {
   position: absolute;
   z-index: 5;
@@ -291,6 +284,17 @@
 .qp-note, .qp-chart-subtitle { margin: 0; color: var(--muted); font-size: 13px; }
 .qp-chart-subtitle { margin-top: 4px; }
 
+.qp-missing-dates {
+  border-top: 1px solid var(--line-2);
+  padding: 12px 2px 0;
+  color: var(--ink-2);
+}
+.qp-missing-dates h3 { margin: 0; font-size: 15px; }
+.qp-missing-dates h3 span { margin-inline-start: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
+.qp-missing-dates dl { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 6px 0 0; font-size: 13px; }
+.qp-missing-dates dl > div { display: flex; align-items: baseline; gap: 7px; }
+.qp-missing-dates dd { margin: 0; color: var(--ink); font-weight: 650; font-variant-numeric: tabular-nums; }
+
 .qp-bars {
   display: grid;
   align-content: center;
@@ -377,7 +381,6 @@
   .qp-header { flex-direction: column; align-items: flex-start; gap: 6px; }
   .qp-estimator { max-width: 100%; }
   .qp-period { text-align: start; }
-  .qp-period-description { margin-inline-start: 0; }
   .qp-period-picker { inset-inline: 0 auto; }
   .qp-metrics { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .qp-metric { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; }

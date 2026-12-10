@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { estimatingPermissions } from '../src/authorization.ts'
 import { canViewEstimatingPage, firstAccessibleEstimatingPage, pageFromHash } from '../src/estimatingNavigation.ts'
-import { archiveLink, dateLabel, money, revisionOptions, revisionPdfUrl, type ArchiveVersion } from '../src/past-estimates/archive.ts'
+import { archiveLink, dateLabel, money, normalizeArchiveHash, pastEstimateOutcomes, revisionOptions, revisionPdfUrl, type ArchiveVersion } from '../src/past-estimates/archive.ts'
 
 test('Past Estimates is addressable with its own access permission', () => {
   const url = '#/past-estimates?quote=A4820&version=1'
@@ -17,6 +17,13 @@ test('drilling into snapshots and returning preserves the search and page', () =
   const selected = archiveLink(new URLSearchParams(quote.split('?')[1]), { version: '19' })
   const back = archiveLink(new URLSearchParams(selected.split('?')[1]), { quote: null, version: null })
   assert.equal(back, '#/past-estimates?' + filters.toString())
+})
+
+test('Past Estimates offers Sent, Won and Lost and restores usable filters from old links', () => {
+  assert.deepEqual(pastEstimateOutcomes, ['Sent', 'Won', 'Lost'])
+  assert.equal(normalizeArchiveHash('#/past-estimates?outcome=Approved&page=3&customer=PPG'), '#/past-estimates?customer=PPG')
+  assert.equal(normalizeArchiveHash('#/past-estimates?outcome=won&page=2'), '#/past-estimates?outcome=Won&page=2')
+  assert.equal(normalizeArchiveHash('#/quotes?outcome=Draft'), '#/quotes?outcome=Draft')
 })
 
 test('historical pricing preserves precision, missing values, and quote currency', () => {

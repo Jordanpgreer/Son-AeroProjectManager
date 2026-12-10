@@ -16,7 +16,8 @@ import {
   Users,
   X,
 } from 'lucide-react'
-import { useDeferredValue, useEffect, useState, type ReactNode } from 'react'
+import { useDeferredValue, useEffect, useState } from 'react'
+import HighlightText from './HighlightText'
 import './estimating-history.css'
 
 interface HistoryRecord {
@@ -183,36 +184,6 @@ function onTimeLabel(record: Pick<HistoryRecord, 'onTimeStatus' | 'daysLate'>) {
   if (record.onTimeStatus === 'OnTime') return 'On time'
   if (record.onTimeStatus === 'NoData') return 'No data'
   return `${record.daysLate}d late`
-}
-
-function HighlightText({ value, query }: { value: string | number; query: string }) {
-  const text = String(value)
-  const normalizedQuery = query.trim().toLocaleLowerCase()
-  if (!normalizedQuery) return <>{text}</>
-
-  const normalizedText = text.toLocaleLowerCase()
-  const parts: ReactNode[] = []
-  let cursor = 0
-  let matchIndex = normalizedText.indexOf(normalizedQuery)
-
-  while (matchIndex >= 0) {
-    if (matchIndex > cursor) {
-      parts.push(<span key={`text-${cursor}`}>{text.slice(cursor, matchIndex)}</span>)
-    }
-    parts.push(
-      <mark key={`match-${matchIndex}`}>
-        {text.slice(matchIndex, matchIndex + normalizedQuery.length)}
-      </mark>,
-    )
-    cursor = matchIndex + normalizedQuery.length
-    matchIndex = normalizedText.indexOf(normalizedQuery, cursor)
-  }
-
-  if (cursor < text.length) {
-    parts.push(<span key={`text-${cursor}`}>{text.slice(cursor)}</span>)
-  }
-
-  return <>{parts}</>
 }
 
 function historyQueryParams({

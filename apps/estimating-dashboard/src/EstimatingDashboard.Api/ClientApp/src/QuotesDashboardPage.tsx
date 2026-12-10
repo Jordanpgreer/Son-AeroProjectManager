@@ -2,7 +2,7 @@ import { ChartNoAxesCombined, FileText, Search, UserRound, X } from 'lucide-reac
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import { getQuoteStoreError, listQuotes } from './quoteStore'
 import { ARDA_STATUS_OPTIONS, type PersonalQuote } from './quoteWorkflowApi'
-import { dashboardLastPage, type DashboardQuery, type DashboardStatus } from './quoteDashboardApi'
+import { dashboardLastPage, type DashboardQuery, type DashboardScope, type DashboardStatus } from './quoteDashboardApi'
 import { useQuoteDashboard } from './useQuoteDashboard'
 import { useArdaAutoRefresh } from './useArdaAutoRefresh'
 import GenerateQuoteDialog from './GenerateQuoteDialog'
@@ -19,7 +19,7 @@ const DASHBOARD_TABS = [
 ] as const
 
 type DashboardTab = typeof DASHBOARD_TABS[number]['id']
-type Assignee = 'mine' | 'all' | `estimator:${string}`
+type Assignee = DashboardScope | `estimator:${string}`
 
 const STATUS_OPTIONS: readonly QuoteFilterOption<DashboardStatus>[] = [
   { value: 'active', label: 'Active quotes' },
@@ -43,14 +43,15 @@ export default function QuotesDashboardPage({ ownerAccountName, canGenerateQuote
   const tabList = useRef<HTMLDivElement>(null)
   const tabId = useId()
   const assignedTo = canViewAllQuotes ? assignee : 'mine'
-  const estimator = assignedTo.startsWith('estimator:') ? assignedTo.slice('estimator:'.length) : undefined
   const query = useMemo<DashboardQuery>(() => ({
-    scope: assignedTo === 'mine' ? 'mine' : 'all', estimator, search, status, page, pageSize: 25,
-  }), [assignedTo, estimator, search, status, page])
+    scope: assignedTo === 'mine' || assignedTo === 'unassigned' ? assignedTo : 'all',
+    estimator: assignedTo.startsWith('estimator:') ? assignedTo.slice('estimator:'.length) : undefined,
+    search, status, page, pageSize: 25,
+  }), [assignedTo, search, status, page])
   const dashboard = useQuoteDashboard(ownerAccountName, query)
   const assigneeOptions: QuoteFilterOption<Assignee>[] = [{ value: 'mine', label: 'Me' }]
   if (canViewAllQuotes) {
-    assigneeOptions.push({ value: 'all', label: 'All estimators' })
+    assigneeOptions.push({ value: 'all', label: 'All estimators' }, { value: 'unassigned', label: 'Unassigned' })
     dashboard.estimators.forEach(({ id, name }, index) => {
       assigneeOptions.push({ value: `estimator:${id}`, label: name, separator: index === 0 })
     })

@@ -17,6 +17,20 @@ namespace EstimatingDashboard.Tests;
 public sealed class FulcrumQuoteSyncTests
 {
     [Theory]
+    [InlineData("{}", "Bethany")]
+    [InlineData("{\"Estimating Rep\":null}", "Unassigned")]
+    [InlineData("{\"Estimating Rep\":\"  \"}", "Unassigned")]
+    [InlineData("{\"Estimating Rep\":\"Jordan\"}", "Jordan")]
+    public void Estimator_assignment_tracks_explicit_changes_across_pulls(string fields, string expected)
+    {
+        var quote = new FulcrumQuoteDto("q", 42, "customer", "Draft", 0,
+            JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(fields), null);
+        var existing = new Dictionary<int, EstimatingQuoteHistoryRecord> { [42] = new() { EstimatingRep = "Bethany" } };
+        var mapping = FulcrumQuoteMapper.Map([new(quote, null)], existing, new());
+        Assert.Equal(expected, Assert.Single(mapping.Rows).EstimatingRep);
+    }
+
+    [Theory]
     [InlineData("needsApproval", FulcrumQuoteStatuses.NeedsApproval, false)]
     [InlineData("Approved", FulcrumQuoteStatuses.Approved, true)]
     [InlineData("with_sales", FulcrumQuoteStatuses.WithSales, true)]

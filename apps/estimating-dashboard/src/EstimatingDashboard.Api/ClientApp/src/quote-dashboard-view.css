@@ -119,7 +119,7 @@ button.qd-filter-chip:hover, button.qd-filter-chip[aria-expanded='true'] {
 .qd-table tbody th, .qd-table tbody td { height: 64px; padding: 17px 19px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: 16px; line-height: 1.45; text-align: left; }
 .qd-table tbody tr:last-child > * { border-bottom: 0; }
 .qd-table tbody tr.qd-openable { cursor: pointer; }
-.qd-table tbody tr.qd-openable:hover, .qd-table tbody tr.qd-openable:focus-within { background: var(--steel-tint); }
+.qd-table tbody tr:is(:hover, :focus-within) { background: color-mix(in srgb, var(--steel-tint) 65%, var(--steel-tint-2)); }
 .qd-table .qd-quote-number { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 17px; font-weight: 800; }
 .qd-quote-number a { color: var(--steel-700); text-decoration: underline; text-underline-offset: 3px; }
 .qd-quote-number > span { display: inline-flex; color: var(--warn-700); }

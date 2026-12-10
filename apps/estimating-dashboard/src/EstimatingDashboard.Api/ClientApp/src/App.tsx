@@ -358,16 +358,18 @@ export default function App() {
             <span>References</span>
             <ChevronDown className="references-nav-chevron" size={15} aria-hidden="true" />
           </button>
-          <nav className="primary-nav references-nav-links" id="references-nav-links" aria-label="Estimating references" hidden={!referencesOpen}>
-            {canViewRates && <a className={`nav-link ${page === 'rates' ? 'active' : ''}`} href="#/rates" aria-current={page === 'rates' ? 'page' : undefined} title="Rates Reference">
-              <span className="nav-icon"><BookOpen size={17} aria-hidden="true" /></span>
-              <span className="nav-link-label">Rates Reference</span>
-            </a>}
-            {canViewOperationRules && <a className={`nav-link ${page === 'operation-rules' ? 'active' : ''}`} href="#/operation-rules" aria-current={page === 'operation-rules' ? 'page' : undefined} title="Operation Rules">
-              <span className="nav-icon"><ListChecks size={17} aria-hidden="true" /></span>
-              <span className="nav-link-label">Operation Rules</span>
-            </a>}
-          </nav>
+          <div className="arda-nav-disclosure" id="references-nav-links" data-open={referencesOpen} inert={!referencesOpen}>
+            <nav className="primary-nav references-nav-links" aria-label="Estimating references">
+              {canViewRates && <a className={`nav-link ${page === 'rates' ? 'active' : ''}`} href="#/rates" aria-current={page === 'rates' ? 'page' : undefined} title="Rates Reference">
+                <span className="nav-icon"><BookOpen size={17} aria-hidden="true" /></span>
+                <span className="nav-link-label">Rates Reference</span>
+              </a>}
+              {canViewOperationRules && <a className={`nav-link ${page === 'operation-rules' ? 'active' : ''}`} href="#/operation-rules" aria-current={page === 'operation-rules' ? 'page' : undefined} title="Operation Rules">
+                <span className="nav-icon"><ListChecks size={17} aria-hidden="true" /></span>
+                <span className="nav-link-label">Operation Rules</span>
+              </a>}
+            </nav>
+          </div>
         </section>}
           </>}
         />
