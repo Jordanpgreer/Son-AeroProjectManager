@@ -1064,6 +1064,9 @@ function App() {
       if (!project || project.id !== row.projectId) throw new Error('The project changed before this operation could be saved.')
       const latestTask = project.tasks.find((task) => task.id === row.id)
       if (!latestTask) throw new Error('This operation no longer exists.')
+      if (row.version !== latestTask.version) {
+        throw new Error('This operation changed while your edit was waiting to save. Review the updated schedule and try again.')
+      }
       const pendingRow = { ...taskWithAuthorizedChanges(row, latestTask), version: latestTask.version }
       const updated = await saveTaskWithDependencyWarning(
         `/api/tasks/${row.id}`,

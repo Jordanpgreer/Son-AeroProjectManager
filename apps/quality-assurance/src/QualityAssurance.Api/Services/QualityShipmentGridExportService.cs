@@ -121,7 +121,7 @@ public sealed class QualityShipmentGridExportService(QualityShipmentService ship
             case "quantity" when row.Quantity.HasValue: cell.Value = row.Quantity.Value; break;
             case "dollarValue" when row.DollarValue.HasValue: cell.Value = row.DollarValue.Value; break;
             case "shipDate" when row.ShipDate.HasValue: cell.Value = row.ShipDate.Value.ToDateTime(TimeOnly.MinValue); break;
-            case "shippedAt" when row.ShippedAt.HasValue: cell.Value = row.ShippedAt.Value.LocalDateTime.Date; break;
+            case "shippedAt" when row.ShippedAt.HasValue: cell.Value = row.ShippedAt.Value.Date; break;
             case "holdReason": cell.Value = row.HoldReason ?? string.Empty; break;
             case "sourceRequestedDate" when row.SourceRequestedDate.HasValue: cell.Value = row.SourceRequestedDate.Value.ToDateTime(TimeOnly.MinValue); break;
             case "action": cell.Value = row.AssignedDisplayName ?? row.AssignedGroupName ?? row.NextAction ?? "Unassigned"; break;

@@ -744,7 +744,7 @@ api.MapPost("/projects/{projectId:int}/tasks", async (int projectId, TaskUpsertD
     return Results.Created($"/api/projects/{projectId}", ToTaskDto(task));
 }).RequireAuthorization(ProjectTrackerPagePolicies.ProjectDetail, "TaskCreate");
 
-api.MapPut("/tasks/{taskId:int}", async (int taskId, TaskUpsertDto dto, ProjectTrackerDbContext db, CurrentUserService currentUser, ProjectMetricsService metrics, ProjectAuditService audit, MentionNotificationService notifications, CancellationToken cancellationToken) =>
+api.MapPut("/tasks/{taskId:int}", async (int taskId, TaskUpsertDto dto, ProjectTrackerDbContext db, CurrentUserService currentUser, ProjectMetricsService metrics, ScheduleCalculator calculator, ProjectAuditService audit, MentionNotificationService notifications, CancellationToken cancellationToken) =>
 {
     var task = await db.Tasks
         .Include(task => task.OvertimeDays)
@@ -771,14 +771,27 @@ api.MapPut("/tasks/{taskId:int}", async (int taskId, TaskUpsertDto dto, ProjectT
     {
         return Results.Forbid();
     }
-    if (OperationDateValidator.Validate(dto) is { } dateError)
+    var calendar = await LoadScheduleCalendarAsync(db, cancellationToken);
+    var today = DateOnly.FromDateTime(DateTime.Today);
+    TaskUpsertDto plannedDto;
+    OperationDelay? delay;
+    try
     {
-        return Results.BadRequest(dateError);
+        plannedDto = OperationDependencyPolicy.ResolveEditedDates(task, dto, calendar, calculator);
+        if (OperationDateValidator.Validate(plannedDto) is { } dateError)
+        {
+            return Results.BadRequest(dateError);
+        }
+        delay = OperationDependencyPolicy.PlanDelay(task.Project, task, plannedDto, calendar, calculator, today);
+    }
+    catch (ArgumentOutOfRangeException)
+    {
+        return Results.BadRequest("The resulting operation dates are outside the supported calendar range.");
     }
 
-    var datesChanged = task.StartDate != dto.StartDate || task.EndDate != dto.EndDate;
+    var datesChanged = task.StartDate != plannedDto.StartDate || task.EndDate != plannedDto.EndDate;
     var dateConflicts = datesChanged
-        ? OperationDependencyPolicy.FindDateConflicts(task.Project, task, dto)
+        ? OperationDependencyPolicy.FindDateConflicts(task.Project, task, plannedDto, delay)
         : [];
     if (dateConflicts.Count > 0 && !dto.DetachConflictingDependencies)
     {
@@ -787,10 +800,10 @@ api.MapPut("/tasks/{taskId:int}", async (int taskId, TaskUpsertDto dto, ProjectT
     var effectiveDto = dateConflicts.Count > 0
         ? OperationDependencyPolicy.DetachDateConflicts(
             task,
-            dto,
+            plannedDto,
             dateConflicts,
             DateTimeOffset.UtcNow)
-        : dto;
+        : plannedDto;
 
     var before = ProjectAuditService.CaptureTask(task);
     var previousNote = task.Notes;
@@ -804,9 +817,23 @@ api.MapPut("/tasks/{taskId:int}", async (int taskId, TaskUpsertDto dto, ProjectT
         return Results.BadRequest(dependencyError);
     }
     task.Project.Version++;
-    task.Project.UpdatedAt = DateTimeOffset.UtcNow;
+    var updatedAt = DateTimeOffset.UtcNow;
+    task.Project.UpdatedAt = updatedAt;
+    foreach (var shift in delay?.Shifts ?? [])
+    {
+        var dependent = shift.Operation;
+        var previousSchedule = ProjectAuditService.CaptureTask(dependent);
+        dependent.StartDate = shift.StartDate;
+        dependent.EndDate = shift.EndDate;
+        dependent.Version++;
+        dependent.UpdatedAt = updatedAt;
+        audit.Record(db, task.Project, "OperationRescheduled",
+            $"Rescheduled operation {dependent.Sequence} after operation {task.Sequence} moved later",
+            ProjectAuditService.Diff(previousSchedule, ProjectAuditService.CaptureTask(dependent)), dependent.Id);
+    }
     await EnsurePhaseAsync(db, task.Phase, cancellationToken);
-    await metrics.RefreshProjectAsync(db, task.Project, cancellationToken, recalculateDates: true);
+    metrics.RefreshProject(task.Project, calendar, today,
+        recalculateDates: true, preserveTaskSchedule: delay is not null);
     var changes = ProjectAuditService.Diff(before, ProjectAuditService.CaptureTask(task)).ToList();
     foreach (var conflict in dateConflicts.Where(conflict => !ReferenceEquals(conflict.Dependent, task)))
     {

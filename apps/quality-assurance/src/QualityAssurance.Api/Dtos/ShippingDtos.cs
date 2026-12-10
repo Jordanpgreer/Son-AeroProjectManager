@@ -69,7 +69,9 @@ public sealed record QualityShipmentLookupDto(
     DateOnly? ShipByDate,
     string? Customer,
     string? PurchaseOrderNumber,
-    IReadOnlyList<QualityShipmentPartInputDto> Parts);
+    IReadOnlyList<QualityShipmentPartInputDto> Parts,
+    bool IsShipped = false,
+    DateTimeOffset? ShippedAt = null);
 
 public sealed record QualityShipmentRefreshResultDto(int UpdatedRecords);
 

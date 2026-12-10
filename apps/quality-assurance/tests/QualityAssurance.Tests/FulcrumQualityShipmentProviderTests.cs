@@ -64,6 +64,38 @@ public sealed class FulcrumQualityShipmentProviderTests
     };
 
     [Theory]
+    [InlineData("2026-09-10T00:00:00-06:00", "2026-09-09T22:00:00Z", "2026-09-08T00:00:00Z", "2026-09-10T00:00:00-06:00")]
+    [InlineData(null, "2026-09-09T22:00:00Z", "2026-09-08T00:00:00Z", "2026-09-09T22:00:00Z")]
+    [InlineData(null, null, "2026-09-08T00:00:00Z", "2026-09-08T00:00:00Z")]
+    [InlineData(null, null, null, null)]
+    public async Task Shipped_date_prefers_Fulcrum_override_then_actual_date_then_report(
+        string? overrideDate, string? shipmentDate, string? reportDate, string? expected)
+    {
+        var handler = new StubHandler(request => request.RequestUri!.AbsolutePath switch
+        {
+            "/api/shipments/list" => Json(JsonSerializer.Serialize(new
+            {
+                data = new[] { new { id = "shipment-id", name = "SHIP-300", status = "Shipped", shippedDate = shipmentDate, shippedDateOverride = overrideDate } },
+                hasNextPage = false
+            })),
+            "/api/reporting/shipping/list" => Json(JsonSerializer.Serialize(new
+            {
+                data = new[] { new { shipmentName = "SHIP-300", status = "Shipped", shippedDate = reportDate } },
+                hasNextPage = false
+            })),
+            "/api/shipment-line-items/list" => Json("""{"data":[],"hasNextPage":false}"""),
+            _ => throw new InvalidOperationException($"Unexpected Fulcrum request: {request.RequestUri}")
+        });
+        using var client = new HttpClient(handler);
+        var provider = new FulcrumQualityShipmentProvider(client, Options.Create(new QualityIntegrationOptions()), new StubCredentials());
+
+        var shipment = Assert.Single(await provider.FindByShipperNumbersAsync(["SHIP-300"], default)).Value;
+        Assert.True(shipment.IsShipped);
+        if (expected is null) Assert.Null(shipment.ShippedAt);
+        else Assert.True(shipment.ShippedAt!.Value.EqualsExact(DateTimeOffset.Parse(expected, System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    [Theory]
     [InlineData("SO2877-1")]
     [InlineData("2877-1")]
     [InlineData("shp-so2877-1")]

@@ -763,6 +763,8 @@ public sealed class QualityShipmentService(
         if (string.IsNullOrWhiteSpace(fieldName)) return false;
         if (fieldName.Equals("assignment", StringComparison.OrdinalIgnoreCase))
             return access.HasPermission(QualityAssurancePermissions.AssignmentView);
+        if (fieldName.Equals("shippedAt", StringComparison.OrdinalIgnoreCase))
+            return access.HasPermission(QualityAssurancePermissions.ShipDateView);
         if (fieldName.Equals("parts", StringComparison.OrdinalIgnoreCase))
             return access.HasPermission(QualityAssurancePermissions.PartNumberView)
                 && access.HasPermission(QualityAssurancePermissions.QuantityView)
@@ -1425,7 +1427,7 @@ public sealed class QualityShipmentService(
     {
         if (!shipment.IsShipped || !shipment.ShippedAt.HasValue || !shipment.QaArrivalDate.HasValue)
             return null;
-        var shippedDate = DateOnly.FromDateTime(shipment.ShippedAt.Value.UtcDateTime);
+        var shippedDate = DateOnly.FromDateTime(shipment.ShippedAt.Value.Date);
         return Math.Max(0, shippedDate.DayNumber - shipment.QaArrivalDate.Value.DayNumber);
     }
 

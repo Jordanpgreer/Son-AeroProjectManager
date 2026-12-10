@@ -144,24 +144,44 @@ public sealed class QualityShipmentSyncService(
             changed |= Change(shipment, "customer", shipment.Customer, external.Customer.Trim(), value => shipment.Customer = value, providerName, now);
         if (!string.IsNullOrWhiteSpace(external.PurchaseOrderNumber))
             changed |= Change(shipment, "purchaseOrderNumber", shipment.PurchaseOrderNumber, external.PurchaseOrderNumber.Trim(), value => shipment.PurchaseOrderNumber = value, providerName, now);
-        if (external.Parts.Count > 0)
+        // Bad part quantities must not keep a confirmed shipment in an active queue.
+        var invalidPart = external.Parts.FirstOrDefault(part => part.Quantity is { } quantity
+            && (quantity < 0 || quantity > int.MaxValue || decimal.Truncate(quantity) != quantity));
+        if (invalidPart is null && external.Parts.Count > 0)
             changed |= ApplyParts(shipment, external.Parts, providerName, now);
 
-        if (string.Equals(external.Status, "shipped", StringComparison.OrdinalIgnoreCase)
-            && !shipment.IsShipped)
+        if (external.IsShipped)
         {
-            var previous = shipment.Status;
-            shipment.IsShipped = true;
-            shipment.Status = "Shipped";
-            shipment.ShippedAt = external.ShippedAt ?? now;
-            shipment.ShippedByAccountName = $"SYSTEM\\{providerName}";
-            shipment.ShippedByDisplayName = $"{providerName} Sync";
-            AddAudit(shipment, "ExternalShipped", "status", previous, shipment.Status, providerName, now);
-            changed = true;
+            if (!shipment.IsShipped)
+            {
+                var previous = shipment.Status;
+                shipment.IsShipped = true;
+                shipment.Status = "Shipped";
+                shipment.ShippedByAccountName = $"SYSTEM\\{providerName}";
+                shipment.ShippedByDisplayName = $"{providerName} Sync";
+                AddAudit(shipment, "ExternalShipped", "status", previous, shipment.Status, providerName, now);
+                changed = true;
+            }
+            else
+            {
+                changed |= Change(shipment, "status", shipment.Status, "Shipped", value => shipment.Status = value, providerName, now);
+            }
+
+            // Keep the timestamp and its original offset, including shop-local overrides.
+            if (external.ShippedAt is { } shippedAt
+                && (shipment.ShippedAt is not { } previousDate || !previousDate.EqualsExact(shippedAt)))
+            {
+                AddAudit(shipment, "ExternalFieldChanged", "shippedAt", Format(shipment.ShippedAt), Format(shippedAt), providerName, now);
+                shipment.ShippedAt = shippedAt;
+                db.Entry(shipment).Property(record => record.ShippedAt).IsModified = true;
+                changed = true;
+            }
         }
 
         shipment.ExternalSyncProvider = providerName;
-        shipment.ExternalSyncError = null;
+        shipment.ExternalSyncError = invalidPart is null ? null : Limit(
+            $"{providerName} returned a non-whole or invalid quantity for part {invalidPart.PartNumber}. Existing part lines were kept.",
+            1000);
         shipment.ExternalSyncedAt = now;
         if (changed)
         {

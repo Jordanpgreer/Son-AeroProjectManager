@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { Clock3, ExternalLink, UserRoundCheck, X } from 'lucide-react'
 import ShipmentAssignmentForm from './ShipmentAssignmentForm'
 import { displayShipmentNumber } from './shipmentNumber'
-import { ageInDays, formatCompletionDays, formatCurrency, formatDate, formatDateTime } from './format'
+import { ageInDays, formatCompletionDays, formatCurrency, formatDate, formatDateTime, formatShipDate } from './format'
 import type { FieldAccess, Shipment, ShipmentFieldKey } from './types'
 
 export default function DashboardShipmentQuickView({
@@ -84,7 +84,7 @@ export default function DashboardShipmentQuickView({
 
           {hasShipmentDetails && <section className="detail-section"><h3>Shipment Details</h3><dl>
             {visible('shipDate') && <div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>}
-            {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatDate(shipment.shippedAt)}</dd></div>}
+            {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatShipDate(shipment.shippedAt)}</dd></div>}
             {visible('qaArrivalDate') && <div><dt>Shipment Arrival</dt><dd>{formatDate(shipment.qaArrivalDate)}</dd></div>}
             {visible('dollarValue') && <div><dt>Dollar Value</dt><dd>{formatCurrency(shipment.dollarValue)}</dd></div>}
             {visible('lastWorkedAt') && <div><dt>Last Worked</dt><dd>{formatDateTime(shipment.lastWorkedAt)}</dd></div>}

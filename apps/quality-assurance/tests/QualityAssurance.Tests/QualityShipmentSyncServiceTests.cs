@@ -71,6 +71,8 @@ public sealed class QualityShipmentSyncServiceTests
         var saved = await db.Shipments.Include(candidate => candidate.Parts).SingleAsync();
         Assert.True(saved.IsShipped);
         Assert.Equal("Shipped", saved.Status);
+        Assert.Equal(external.ShippedAt, saved.ShippedAt);
+        Assert.Equal(20, saved.AssignedGroupId);
         Assert.Equal("fulcrum-id-100", saved.ExternalShipmentId);
         Assert.Equal("https://fulcrum.example/shipments/fulcrum-id-100", saved.ExternalShipmentUrl);
         Assert.Equal(new DateOnly(2026, 9, 10), saved.ShipDate);
@@ -84,6 +86,73 @@ public sealed class QualityShipmentSyncServiceTests
         Assert.Contains(saved.Parts, part => part.PartNumber == "MANUAL-LINE" && part.ExternalItemId is null);
         Assert.Contains(saved.Parts, part => part.PartNumber == "PART-A" && part.LineItemNumber == "10");
         Assert.Contains(await db.ShipmentAuditEntries.ToListAsync(), entry => entry.EventType == "ExternalShipped");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Bulk_sync_uses_Fulcrum_date_even_if_already_closed_and_does_not_block_on_invalid_parts(bool alreadyClosed)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new QualityAssuranceDbContext(
+            new DbContextOptionsBuilder<QualityAssuranceDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var actualDate = new DateTimeOffset(2026, 9, 9, 20, 0, 0, TimeSpan.FromHours(-6));
+        var localDate = alreadyClosed ? actualDate.ToUniversalTime() : (DateTimeOffset?)null;
+        db.Shipments.Add(new QualityShipment
+        {
+            SalesOrderNumber = "SHIP-300", PartNumber = "MANUAL", Customer = "Customer",
+            AssignedGroupId = 10, AssignedUserId = 2, IsShipped = alreadyClosed, ShippedAt = localDate,
+            ShippedByAccountName = alreadyClosed ? "TEST\\operator" : null,
+            Status = alreadyClosed ? "Shipped" : "Ready to Ship",
+            Parts = [new() { PartNumber = "MANUAL", Quantity = 1 }]
+        });
+        await db.SaveChangesAsync();
+        var provider = new StubProvider(new("fulcrum-id", "SHIP-300", " Shipped ", null, actualDate, null, null, null,
+            [new("PART-A", 1.5m, null, "part-one")]));
+        var service = new QualityShipmentSyncService(db, new StubProviderSource(), [provider],
+            TimeProvider.System, NullLogger<QualityShipmentSyncService>.Instance);
+
+        Assert.Equal(1, await service.SyncAllAsync(default));
+        var closed = await db.Shipments.AsNoTracking().Include(shipment => shipment.Parts)
+            .SingleAsync(shipment => shipment.IsShipped);
+        Assert.Equal("Shipped", closed.Status);
+        Assert.True(closed.ShippedAt!.Value.EqualsExact(actualDate));
+        Assert.Equal(2, closed.AssignedUserId);
+        Assert.Equal(alreadyClosed ? "TEST\\operator" : "SYSTEM\\Fulcrum", closed.ShippedByAccountName);
+        Assert.Equal("MANUAL", Assert.Single(closed.Parts).PartNumber);
+        Assert.Contains("Existing part lines were kept", closed.ExternalSyncError);
+        Assert.Empty(await db.Shipments.Where(shipment => !shipment.IsShipped).ToListAsync());
+        Assert.Single(await db.ShipmentAuditEntries.Where(entry => entry.FieldName == "shippedAt").ToListAsync());
+        Assert.Equal(0, await service.SyncAllAsync(default));
+    }
+
+    [Fact]
+    public async Task A_shipped_record_without_a_Fulcrum_date_closes_without_inventing_one_and_is_not_reopened()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:");
+        await connection.OpenAsync();
+        await using var db = new QualityAssuranceDbContext(
+            new DbContextOptionsBuilder<QualityAssuranceDbContext>().UseSqlite(connection).Options);
+        await db.Database.EnsureCreatedAsync();
+        var shipment = new QualityShipment { SalesOrderNumber = "SHIP-400", Customer = "Customer", PartNumber = "PART-A" };
+        db.Shipments.Add(shipment);
+        await db.SaveChangesAsync();
+        var provider = new StubProvider(new("fulcrum-id", "SHIP-400", "shipped", null, null, null, null, null, []));
+        var service = new QualityShipmentSyncService(db, new StubProviderSource(), [provider],
+            TimeProvider.System, NullLogger<QualityShipmentSyncService>.Instance);
+
+        Assert.True(await service.TrySyncShipmentAsync(shipment.Id, default));
+        Assert.True(shipment.IsShipped);
+        Assert.Null(shipment.ShippedAt);
+        var actual = new DateTimeOffset(2026, 9, 9, 22, 0, 0, TimeSpan.Zero);
+        provider.Shipment = provider.Shipment with { ShippedAt = actual };
+        Assert.Equal(1, await service.SyncAllAsync(default));
+        provider.Shipment = provider.Shipment with { Status = "open", ShippedAt = null };
+        await service.SyncAllAsync(default);
+        Assert.True(shipment.IsShipped);
+        Assert.Equal(actual, shipment.ShippedAt);
     }
 
     [Fact]
@@ -154,6 +223,7 @@ public sealed class QualityShipmentSyncServiceTests
 
     private sealed class StubProvider(QualityExternalShipment shipment) : IQualityShipmentProvider
     {
+        public QualityExternalShipment Shipment { get; set; } = shipment;
         public string ProviderName => EnterpriseProviderNames.Fulcrum;
         public string RouteName => EnterpriseDataRoutes.QualityRecords;
 
@@ -163,7 +233,7 @@ public sealed class QualityShipmentSyncServiceTests
             Task.FromResult<IReadOnlyDictionary<string, QualityExternalShipment>>(
                 new Dictionary<string, QualityExternalShipment>(StringComparer.OrdinalIgnoreCase)
                 {
-                    [shipment.ShipperNumber] = shipment
+                    [Shipment.ShipperNumber] = Shipment
                 });
     }
 }

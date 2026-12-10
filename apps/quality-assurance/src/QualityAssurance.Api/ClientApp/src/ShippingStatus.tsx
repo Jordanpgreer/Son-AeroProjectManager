@@ -26,7 +26,7 @@ import {
 import { QualityApiError, qualityApi } from './api'
 import ShipmentAssignmentForm from './ShipmentAssignmentForm'
 import CustomerFilterCombobox from './CustomerFilterCombobox'
-import { ageInDays, formatCompletionDays, formatCurrency, formatDate, formatDateTime } from './format'
+import { ageInDays, formatCompletionDays, formatCurrency, formatDate, formatDateTime, formatShipDate } from './format'
 import ShipmentCommentsDrawer from './ShipmentCommentsDrawer'
 import { readShipmentDeepLink } from './shippingDeepLink'
 import { normalizeShippingScope } from './shippingScope'
@@ -261,6 +261,7 @@ function ShipmentForm({
   const [saving, setSaving] = useState(false)
   const [lookingUp, setLookingUp] = useState(false)
   const [lookupMessage, setLookupMessage] = useState<string | null>(null)
+  const [matchedShipped, setMatchedShipped] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const editable = useMemo(() => new Map(fields.map((field) => [field.key, field.canEdit])), [fields])
   const creating = !shipment
@@ -278,6 +279,10 @@ function ShipmentForm({
   }, [])
 
   function update(key: ScalarDraftKey, value: string) {
+    if (key === 'salesOrderNumber' && value !== draft.salesOrderNumber) {
+      setMatchedShipped(false)
+      setLookupMessage(null)
+    }
     setDraft((current) => ({ ...current, [key]: value }))
   }
 
@@ -313,6 +318,7 @@ function ShipmentForm({
     setLookingUp(true)
     setError(null)
     setLookupMessage(null)
+    setMatchedShipped(false)
     try {
       const result = await qualityApi<ShipmentLookup>('/api/shipments/lookup', {
         method: 'POST',
@@ -335,7 +341,10 @@ function ShipmentForm({
           }))
           : current.parts,
       }))
-      setLookupMessage(`Fulcrum matched ${result.shipperNumber}${result.externalStatus ? ` · ${result.externalStatus}` : ''}. Review the imported values, then add it to the queue.`)
+      setMatchedShipped(result.isShipped)
+      setLookupMessage(result.isShipped
+        ? `Fulcrum shows ${result.shipperNumber} as shipped${result.shippedAt ? ` on ${formatShipDate(result.shippedAt)}` : ''}. Review the imported values before saving to Closed Shipments.`
+        : `Fulcrum matched ${result.shipperNumber}${result.externalStatus ? ` · ${result.externalStatus}` : ''}. Review the imported values, then add it to the queue.`)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Fulcrum shipment lookup failed.')
     } finally {
@@ -353,6 +362,7 @@ function ShipmentForm({
       const parts = partValues(draft)
       if (creating) {
         const body: Record<string, unknown> = Object.fromEntries(FIELD_KEYS
+          .filter((key) => key !== 'taskType')
           .map((key) => [key, fieldValue(draft, key)]))
         const firstPart = parts[0]
         Object.assign(body, {
@@ -421,8 +431,8 @@ function ShipmentForm({
           {error && <p className="notice error"><AlertTriangle size={16} />{error}</p>}
           <div className="form-grid">
             {canUse('status') && <label><span>Status</span><select value={draft.status} onChange={(event) => update('status', event.target.value)}>{!EDITABLE_STATUS_OPTIONS.includes(draft.status) && <option value={draft.status} disabled>{draft.status} (system status)</option>}{EDITABLE_STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></label>}
-            {canUse('taskType') && <label><span>Task Type</span><input list="qa-task-types" value={draft.taskType} onChange={(event) => update('taskType', event.target.value)} /><datalist id="qa-task-types">{TASK_TYPES.map((type) => <option key={type}>{type}</option>)}</datalist></label>}
-            {canUse('salesOrderNumber') && <label className={creating ? 'shipper-lookup-field' : undefined}><span>Shipper Number <b className="required-marker" aria-hidden="true">*</b></span><span className="shipper-lookup-control"><input required aria-required="true" placeholder="SHP-SO1234-1" value={draft.salesOrderNumber} onChange={(event) => { update('salesOrderNumber', event.target.value); setLookupMessage(null) }} onBlur={() => { if (creating && draft.salesOrderNumber.trim()) update('salesOrderNumber', normalizeShipperNumber(draft.salesOrderNumber)) }} />{creating && <button className="button ghost compact" type="button" disabled={lookingUp || !draft.salesOrderNumber.trim()} onClick={() => void lookupShipment()}>{lookingUp ? 'Checking...' : 'Confirm & pull'}</button>}</span><small>Enter the number after SHP-SO, or paste the complete Fulcrum shipper number.</small></label>}
+            {!creating && can('taskType') && <label><span>Task Type</span><input list="qa-task-types" value={draft.taskType} onChange={(event) => update('taskType', event.target.value)} /><datalist id="qa-task-types">{TASK_TYPES.map((type) => <option key={type}>{type}</option>)}</datalist></label>}
+            {canUse('salesOrderNumber') && <label className={creating ? 'shipper-lookup-field' : undefined}><span>Shipper Number <b className="required-marker" aria-hidden="true">*</b></span><span className="shipper-lookup-control"><input required aria-required="true" readOnly={lookingUp} placeholder="SHP-SO1234-1" value={draft.salesOrderNumber} onChange={(event) => update('salesOrderNumber', event.target.value)} onBlur={() => { if (creating && draft.salesOrderNumber.trim()) update('salesOrderNumber', normalizeShipperNumber(draft.salesOrderNumber)) }} />{creating && <button className="button ghost compact" type="button" disabled={lookingUp || !draft.salesOrderNumber.trim()} onClick={() => void lookupShipment()}>{lookingUp ? 'Checking...' : 'Confirm & pull'}</button>}</span><small>Enter the number after SHP-SO, or paste the complete Fulcrum shipper number.</small></label>}
             {canUse('purchaseOrderNumber') && <label><span>PO Number <b className="required-marker" aria-hidden="true">*</b></span><input required aria-required="true" value={draft.purchaseOrderNumber} onChange={(event) => update('purchaseOrderNumber', event.target.value)} /></label>}
             {canUse('customer') && <label><span>Customer <b className="required-marker" aria-hidden="true">*</b></span><input required aria-required="true" value={draft.customer} onChange={(event) => update('customer', event.target.value)} /></label>}
             {canUse('qaArrivalDate') && <label><span>Shipment Arrival Date <b className="required-marker" aria-hidden="true">*</b></span><input required aria-required="true" type="date" value={draft.qaArrivalDate} onChange={(event) => update('qaArrivalDate', event.target.value)} /></label>}
@@ -458,7 +468,7 @@ function ShipmentForm({
           </fieldset>}
           {lookupMessage && <p className="notice success">{lookupMessage}</p>}
           {!canSave && <p className="notice error"><AlertTriangle size={16} />Your current access does not allow {creating ? 'creating shipments' : 'editing this shipment'}.</p>}
-          <footer><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" disabled={saving || !canSave} type="submit">{saving ? 'Saving...' : creating ? 'Add to queue' : 'Save changes'}</button></footer>
+          <footer><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" disabled={saving || lookingUp || !canSave} type="submit">{saving ? 'Saving...' : creating ? (matchedShipped ? 'Save Shipment' : 'Add to queue') : 'Save changes'}</button></footer>
         </form>
       </section>
     </div>
@@ -575,7 +585,7 @@ function DetailDrawer({
           <section className="detail-section"><h3>Shipment Details</h3><dl>
             {visible('qaArrivalDate') && <div><dt>Shipment Arrival</dt><dd>{formatDate(shipment.qaArrivalDate)}</dd></div>}
             {visible('shipDate') && <div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>}
-            {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatDate(shipment.shippedAt)}</dd></div>}
+            {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatShipDate(shipment.shippedAt)}</dd></div>}
             {visible('purchaseOrderNumber') && <div><dt>P.O.</dt><dd>{shipment.purchaseOrderNumber || 'Not set'}</dd></div>}
             {visible('salesOrderNumber') && <div><dt>Shipper Number</dt><dd>{shipment.salesOrderNumber || 'Not set'}</dd></div>}
             {visible('taskType') && <div><dt>Task Type</dt><dd>{shipment.taskType || 'Not set'}</dd></div>}
@@ -1029,7 +1039,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
       case 'quantity': return <td className="numeric" key={key}>{shipment.quantity?.toLocaleString() ?? '—'}</td>
       case 'dollarValue': return <td className="numeric" key={key}>{formatCurrency(shipment.dollarValue)}</td>
       case 'shipDate': return <td className="ship-by-cell" key={key}><strong>{formatDate(shipment.shipDate)}</strong><span className={`due-pill ${shipment.dueState.toLowerCase().replaceAll(' ', '-')}`}><span />{shipment.dueState}</span></td>
-      case 'shippedAt': return <td key={key}>{shipment.isShipped ? formatDate(shipment.shippedAt) : null}</td>
+      case 'shippedAt': return <td key={key}>{shipment.isShipped ? formatShipDate(shipment.shippedAt) : null}</td>
       case 'holdReason': return <td className="long-cell" key={key}><Highlight value={shipment.holdReason ?? ''} query={deferredSearch} /></td>
       case 'sourceRequestedDate': return <td key={key}>{formatDate(shipment.sourceRequestedDate)}</td>
       case 'action': return <td className="action-cell" key={key}>{renderAction(shipment)}</td>
@@ -1047,13 +1057,14 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
     setRefresh((value) => value + 1)
   }
 
-  function created() {
+  function created(saved: Shipment) {
     setSelected(null)
     setCreating(false)
     setEditing(false)
     setAssigning(false)
     setRefresh((value) => value + 1)
-    setSuccessMessage('Shipment successfully added')
+    if (saved.isShipped) setStatus('closed')
+    setSuccessMessage(saved.isShipped ? 'Shipment saved to Closed Shipments' : 'Shipment successfully added')
     if (successTimer.current) clearTimeout(successTimer.current)
     successTimer.current = setTimeout(() => {
       setSuccessMessage(null)
@@ -1118,7 +1129,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
               <article className={`shipping-card ${shipment.dueState === 'Past due' ? 'past-due' : ''}`} key={shipment.id}>
                 <header><span className={`status-badge ${shipment.isShipped ? 'shipped' : ''}`}>{shipment.status ?? 'Status hidden'}</span><span className={`due-pill ${shipment.dueState.toLowerCase().replaceAll(' ', '-')}`}><span />{shipment.dueState}</span></header>
                 <div className="shipping-card-identity"><strong><Highlight value={shipment.salesOrderNumber ?? `Shipment ${shipment.id}`} query={deferredSearch} /></strong><span><Highlight value={shipment.customer ?? 'Customer hidden'} query={deferredSearch} /> · <Highlight value={shipment.partNumber ?? 'Part hidden'} query={deferredSearch} /></span>{shipment.purchaseOrderNumber && <small>P.O. <Highlight value={shipment.purchaseOrderNumber} query={deferredSearch} /></small>}</div>
-                <dl><div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>{shipment.isShipped && visibleFields.has('shipDate') && <div><dt>Ship Date</dt><dd>{formatDate(shipment.shippedAt)}</dd></div>}<div><dt>Queue Age</dt><dd>{ageInDays(shipment.createdAt)} days</dd></div></dl>
+                <dl><div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>{shipment.isShipped && visibleFields.has('shipDate') && <div><dt>Ship Date</dt><dd>{formatShipDate(shipment.shippedAt)}</dd></div>}<div><dt>Queue Age</dt><dd>{ageInDays(shipment.createdAt)} days</dd></div></dl>
                 {(visibleFields.has('nextAction') || canViewAssignment || canAssignShipment(shipment)) && <div className="shipping-card-action"><span>Action</span>{renderAction(shipment, true)}</div>}
                 <button className="shipping-card-details" type="button" onClick={() => openShipment(shipment)}>View Shipment Details <ChevronRight size={15} /></button>
               </article>

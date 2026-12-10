@@ -13,6 +13,7 @@ using QualityAssurance.Api.Dtos;
 using QualityAssurance.Api.Endpoints;
 using QualityAssurance.Api.Models;
 using QualityAssurance.Api.Services;
+using SonAero.Platform.Integrations;
 using SonAero.Platform.Security;
 
 namespace QualityAssurance.Tests;
@@ -92,6 +93,30 @@ public sealed class QualityShipmentWorkflowTests
         await Assert.ThrowsAsync<ArgumentException>(() => fixture.Shipments.AssignAsync(
             created.Id, new(shipped.Version, 10, 2), fixture.Admin, default));
         Assert.Contains(audit!, entry => entry.EventType == "Shipped");
+    }
+
+    [Fact]
+    public async Task Creating_an_already_shipped_Fulcrum_match_puts_it_in_history_not_active_queues()
+    {
+        var shippedAt = new DateTimeOffset(2026, 9, 12, 20, 0, 0, TimeSpan.FromHours(-6));
+        var external = new QualityExternalShipment("fulcrum-id", "SHIP-ALREADY-CLOSED", "shipped", null,
+            shippedAt, null, null, null, []);
+        await using var fixture = await WorkflowFixture.CreateAsync(provider: new ShippedFulcrumProvider(external));
+        var created = await fixture.Shipments.CreateAsync(new QualityShipmentCreateDto(
+            "WIP", external.ShipperNumber, new DateOnly(2026, 9, 9), "PN", "PO", "Customer",
+            null, 1, null, new DateOnly(2026, 9, 30), null, null, null, null,
+            AssignedGroupId: 10, AssignedUserId: fixture.Admin.UserId), fixture.Admin, default);
+
+        Assert.True(created.IsShipped);
+        Assert.True(created.ShippedAt!.Value.EqualsExact(shippedAt));
+        Assert.Equal("General", created.TaskType);
+        var open = await fixture.Shipments.ListAsync(fixture.Admin, "open", "all", null, null, null, null, null, null, default);
+        var closed = await fixture.Shipments.ListAsync(fixture.Admin, "closed", "all", "shipped-at", "desc", null, null, null, null, default);
+        Assert.Empty(open.Items);
+        Assert.Equal(created.Id, Assert.Single(closed.Items).Id);
+        Assert.Empty((await fixture.Shipments.DashboardAsync(fixture.Admin, default)).Queue);
+        Assert.Empty((await fixture.Shipments.DashboardAsync(
+            fixture.Admin, "person", 1, 12, null, fixture.Admin.UserId, default)).Queue);
     }
 
     [Fact]
@@ -1353,7 +1378,8 @@ public sealed class QualityShipmentWorkflowTests
         private WorkflowFixture(
             SqliteConnection connection,
             QualityAssuranceDbContext db,
-            IConfiguration? configuration = null)
+            IConfiguration? configuration = null,
+            ShippedFulcrumProvider? provider = null)
         {
             this.connection = connection;
             Db = db;
@@ -1370,7 +1396,9 @@ public sealed class QualityShipmentWorkflowTests
                 Assignments,
                 Teams,
                 legacyAssignments,
-                configuration);
+                configuration,
+                integrationSync: provider is null ? null : new QualityShipmentSyncService(db, provider, [provider],
+                    TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLogger<QualityShipmentSyncService>.Instance));
             Admin = new QualityAssuranceAccessProfile(
                 99,
                 "TEST\\admin",
@@ -1387,7 +1415,8 @@ public sealed class QualityShipmentWorkflowTests
         public QualityShipmentService Shipments { get; }
         public QualityAssuranceAccessProfile Admin { get; }
 
-        public static async Task<WorkflowFixture> CreateAsync(IConfiguration? configuration = null)
+        public static async Task<WorkflowFixture> CreateAsync(
+            IConfiguration? configuration = null, ShippedFulcrumProvider? provider = null)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
@@ -1426,7 +1455,7 @@ public sealed class QualityShipmentWorkflowTests
                     ]
                 });
             await db.SaveChangesAsync();
-            return new WorkflowFixture(connection, db, configuration);
+            return new WorkflowFixture(connection, db, configuration, provider);
         }
 
         public async ValueTask DisposeAsync()
@@ -1434,6 +1463,18 @@ public sealed class QualityShipmentWorkflowTests
             await Db.DisposeAsync();
             await connection.DisposeAsync();
         }
+    }
+
+    private sealed class ShippedFulcrumProvider(QualityExternalShipment shipment)
+        : IQualityShipmentProvider, IEnterpriseProviderSource
+    {
+        public string ProviderName => EnterpriseProviderNames.Fulcrum;
+        public string RouteName => EnterpriseDataRoutes.QualityRecords;
+        public Task<string> GetActiveProviderAsync(CancellationToken cancellationToken) => Task.FromResult(ProviderName);
+        public Task<IReadOnlyDictionary<string, QualityExternalShipment>> FindByShipperNumbersAsync(
+            IReadOnlyCollection<string> shipperNumbers, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyDictionary<string, QualityExternalShipment>>(
+                new Dictionary<string, QualityExternalShipment> { [shipment.ShipperNumber] = shipment });
     }
 
     private sealed class TestAccessStore : IQualityAssuranceAccessStore

@@ -6,6 +6,11 @@ export function formatDate(value: string | null | undefined) {
     : value
 }
 
+export function formatShipDate(value: string | null | undefined) {
+  // A Fulcrum date override is a shop-local date, not a browser-local instant.
+  return value ? formatDate(value.slice(0, 10)) : 'Not recorded'
+}
+
 export function formatDateTime(value: string | null | undefined) {
   if (!value) return 'Not recorded'
   const date = new Date(value)

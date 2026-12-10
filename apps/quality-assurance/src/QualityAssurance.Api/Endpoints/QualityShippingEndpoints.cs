@@ -96,7 +96,11 @@ public static class QualityShippingEndpoints
                         ? part.UnitPrice
                         : null,
                     null,
-                    part.LineItemNumber)).ToList()));
+                    part.LineItemNumber)).ToList(),
+                external.IsShipped,
+                external.IsShipped && access.HasPermission(QualityAssurancePermissions.ShipDateView)
+                    ? external.ShippedAt
+                    : null));
         }).RequireAuthorization(
             QualityAssurancePermissions.ShipmentsView,
             QualityAssurancePermissions.ShipmentCreate);

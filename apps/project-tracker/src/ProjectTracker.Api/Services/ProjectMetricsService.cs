@@ -55,7 +55,7 @@ public sealed class ProjectMetricsService(ScheduleCalculator scheduleCalculator)
         foreach (var task in project.Tasks.OrderBy(task => task.Sequence))
         {
             var taskState = TaskComputedState.Capture(task);
-            if (!preserveTaskSchedule)
+            if (!preserveTaskSchedule && !(task.StartDate is not null && OperationDependencyPolicy.HasActualWork(task, today)))
             {
                 var overtimeDates = task.OvertimeDays.Select(day => day.Date).ToHashSet();
                 var dependencyStart = GetDependencyStart(task, scheduledTasks);

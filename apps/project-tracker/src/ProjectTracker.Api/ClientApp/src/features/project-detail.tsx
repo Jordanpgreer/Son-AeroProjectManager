@@ -1156,6 +1156,7 @@ export function OpsEditGrid({
   const [completionMode, setCompletionMode] = useState<'today' | 'scheduled' | 'custom'>('today')
   const [customCompletionDate, setCustomCompletionDate] = useState(todayIso())
   const rowsRef = useRef(rows)
+  const savedTasksRef = useRef(project.tasks)
   const tableWrapRef = useRef<HTMLDivElement>(null)
   const dragPointerYRef = useRef(0)
   const dragScrollFrameRef = useRef<number | null>(null)
@@ -1164,6 +1165,7 @@ export function OpsEditGrid({
   const rowRevisionRef = useRef<Map<number, number>>(new Map())
   const queuedRevisionRef = useRef<Map<number, number>>(new Map())
   rowsRef.current = rows
+  savedTasksRef.current = project.tasks
 
   const can = (permission: string) => hasPermission(permissions, permission)
   const canCreate = can(permissionKeys.taskCreate)
@@ -1217,38 +1219,33 @@ export function OpsEditGrid({
   }
 
   const buildScheduledRows = (current: ProjectTask[], id: number, patch: Partial<ProjectTask>) => {
-      const patched = current.map((row) => (row.id === id ? { ...row, ...patch } : row))
+    return current.map((row, index) => {
+      if (row.id !== id) return row
+      const next = { ...row, ...patch }
+      const overtimeDates = new Set(next.overtimeDays.map((day) => day.date))
+      const changesFinish = Object.prototype.hasOwnProperty.call(patch, 'endDate')
       const durationChanged = Object.prototype.hasOwnProperty.call(patch, 'estimatedDuration')
-      let cursor = project.programStart
-        ? dateToMs(project.programStart)
-        : startOfTodayMs()
-      const scheduled = new Map<number, ProjectTask>()
-      return patched.map((row) => {
-        const next = { ...row }
-        const overtimeDates = new Set(next.overtimeDays.map((day) => day.date))
-        const duration = next.estimatedDuration && next.estimatedDuration > 0 ? next.estimatedDuration : null
-        const dependencyEnd = next.dependencyTaskId ? scheduled.get(next.dependencyTaskId)?.endDate : null
-        const calculatedStart = dependencyEnd ? addDays(dateToMs(dependencyEnd), 1) : cursor
+      if (!next.startDateLocked) {
+        const dependency = current.find((operation) => operation.id === next.dependencyTaskId)
+        const previousEnd = dependency?.endDate ?? current.slice(0, index).findLast((operation) => operation.endDate)?.endDate
+        const calculatedStart = previousEnd ? addDays(dateToMs(previousEnd), 1)
+          : project.programStart ? dateToMs(project.programStart) : startOfTodayMs()
+        next.startDate = msToIso(nextWorkday(calculatedStart, holidaySet, workingDaySet, overtimeDates))
+      }
 
-        if (!next.startDateLocked) {
-          next.startDate = msToIso(nextWorkday(calculatedStart, holidaySet, workingDaySet, overtimeDates))
-        }
-
-        if (row.id === id && durationChanged && duration) {
-          next.endDate = calculateEndDate(next.startDate, duration, holidaySet, workingDaySet, overtimeDates)
-        } else if (next.startDate && next.endDate) {
-          next.estimatedDuration = calculateDuration(next.startDate, next.endDate, holidaySet, workingDaySet, overtimeDates)
-        } else if (next.startDate && duration) {
-          next.endDate = calculateEndDate(next.startDate, duration, holidaySet, workingDaySet, overtimeDates)
-        }
-
-        if (next.endDate) {
-          cursor = addDays(dateToMs(next.endDate), 1)
-        }
-
-        scheduled.set(next.id, next)
-        return next
-      })
+      const startMovedLater = next.startDate && row.startDate && next.startDate > row.startDate
+      const duration = next.estimatedDuration
+        ?? calculateDuration(row.startDate, row.endDate, holidaySet, workingDaySet, overtimeDates)
+      if (!changesFinish && next.startDate && duration !== null && duration >= 0
+          && (startMovedLater || durationChanged || !next.endDate)) {
+        next.endDate = duration === 0 ? next.startDate
+          : calculateEndDate(next.startDate, duration, holidaySet, workingDaySet, overtimeDates)
+        next.estimatedDuration = duration
+      } else if (next.startDate && next.endDate) {
+        next.estimatedDuration = calculateDuration(next.startDate, next.endDate, holidaySet, workingDaySet, overtimeDates)
+      }
+      return next
+    })
   }
 
   const updateScheduleField = (id: number, patch: Partial<ProjectTask>) => {
@@ -1263,7 +1260,7 @@ export function OpsEditGrid({
 
   const handleSaveError = (rowId: number, error: unknown) => {
     dirtyRowIdsRef.current.delete(rowId)
-    const saved = project.tasks.find((task) => task.id === rowId)
+    const saved = savedTasksRef.current.find((task) => task.id === rowId)
     if (saved) setRows((current) => current.map((row) => row.id === rowId ? saved : row))
     setSaveError(error instanceof Error ? error.message : 'The operation change could not be saved. Your last saved values have been restored.')
   }
@@ -1363,6 +1360,7 @@ export function OpsEditGrid({
   const renumber = (list: ProjectTask[]) => list.map((row, index) => ({ ...row, sequence: index + 1, externalTaskId: String(index + 1) }))
 
   const commit = (id: number) => {
+    if (!dirtyRowIdsRef.current.has(id)) return
     const row = rowsRef.current.find((item) => item.id === id)
     if (!row) return
     void persistRow(row)

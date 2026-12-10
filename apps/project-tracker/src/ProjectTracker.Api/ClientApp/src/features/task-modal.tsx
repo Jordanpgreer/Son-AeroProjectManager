@@ -292,11 +292,15 @@ export function TaskModal({
 
   const updateSchedule = (patch: Partial<TaskForm>) => {
     const next = { ...form, ...patch }
-    const duration = next.estimatedDuration ? Number(next.estimatedDuration) : null
+    const duration = next.estimatedDuration
+      ? Number(next.estimatedDuration)
+      : calculateDuration(form.startDate || null, form.endDate || null, holidaySet, workingDaySet, overtimeDates)
     const durationChanged = Object.prototype.hasOwnProperty.call(patch, 'estimatedDuration')
+    const startMovedLater = form.startDate && next.startDate > form.startDate
 
-    if (durationChanged && canField(permissionKeys.taskEditEndDate) && next.startDate && duration && duration > 0) {
-      next.endDate = calculateEndDate(next.startDate, duration, holidaySet, workingDaySet, overtimeDates) ?? ''
+    if ((durationChanged || startMovedLater) && canField(permissionKeys.taskEditEndDate) && next.startDate && duration !== null && duration >= 0) {
+      next.endDate = duration === 0 ? next.startDate
+        : calculateEndDate(next.startDate, duration, holidaySet, workingDaySet, overtimeDates) ?? ''
     } else if (canField(permissionKeys.taskEditEstimatedDuration) && next.startDate && next.endDate) {
       next.estimatedDuration = String(calculateDuration(next.startDate, next.endDate, holidaySet, workingDaySet, overtimeDates))
     } else if (canField(permissionKeys.taskEditEndDate) && next.startDate && duration && duration > 0) {

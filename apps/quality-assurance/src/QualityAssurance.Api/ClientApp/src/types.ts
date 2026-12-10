@@ -87,6 +87,8 @@ export interface ShipmentPart {
 export interface ShipmentLookup {
   shipperNumber: string
   externalStatus: string | null
+  isShipped: boolean
+  shippedAt: string | null
   shipByDate: string | null
   customer: string | null
   purchaseOrderNumber: string | null

@@ -35,7 +35,10 @@ public sealed record QualityExternalShipment(
     string? Customer,
     string? PurchaseOrderNumber,
     string? RecordUrl,
-    IReadOnlyList<QualityExternalShipmentPart> Parts);
+    IReadOnlyList<QualityExternalShipmentPart> Parts)
+{
+    public bool IsShipped => string.Equals(Status?.Trim(), "shipped", StringComparison.OrdinalIgnoreCase);
+}
 
 public interface IQualityShipmentProvider : IEnterpriseIntegrationAdapter
 {
@@ -277,6 +280,10 @@ public sealed class FulcrumQualityShipmentProvider(
                 .ToList();
         }
         var first = reportRows.FirstOrDefault();
+        var shippedAt = shipment.ShippedDateOverride ?? shipment.ShippedDate
+            ?? reportRows.Where(row => string.IsNullOrWhiteSpace(row.Status)
+                    || string.Equals(row.Status.Trim(), "shipped", StringComparison.OrdinalIgnoreCase))
+                .Select(row => row.ShippedDate).FirstOrDefault(date => date.HasValue);
         var customerName = reportRows
             .Select(row => row.RecipientName?.Trim())
             .FirstOrDefault(value => !string.IsNullOrWhiteSpace(value))
@@ -288,7 +295,7 @@ public sealed class FulcrumQualityShipmentProvider(
             shipment.Name,
             shipment.Status,
             shipment.ShipByDate.HasValue ? DateOnly.FromDateTime(shipment.ShipByDate.Value.UtcDateTime) : null,
-            shipment.ShippedDateOverride ?? shipment.ShippedDate,
+            shippedAt,
             customerName,
             first?.CustomerPoNumber,
             BuildRecordUrl(urlTemplate, shipment.Id, shipment.Name),
@@ -332,7 +339,9 @@ public sealed class FulcrumQualityShipmentProvider(
         decimal? QuantityShipped,
         decimal? QuantityPacked,
         decimal? QuantityToShip,
-        decimal? UnitPrice);
+        decimal? UnitPrice,
+        string? Status,
+        DateTimeOffset? ShippedDate);
 
     private sealed record FulcrumShipmentLineItemDto(
         string Id,
