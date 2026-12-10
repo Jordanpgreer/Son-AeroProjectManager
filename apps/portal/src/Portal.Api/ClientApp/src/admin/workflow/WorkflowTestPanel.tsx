@@ -14,7 +14,7 @@ export function WorkflowTestPanel({ graph, options, result, onResult, onClose, o
   onSelect: (id: string) => void
 }) {
   const [trigger, setTrigger] = useState(graph.nodes.find(node => node.type === 'trigger')?.trigger ?? 'shipment-created')
-  const [context, setContext] = useState({ customer: '', taskType: '', status: 'WIP', holdReason: '', actorGroupIds: [] as number[] })
+  const [context, setContext] = useState({ customer: '', taskType: '', status: 'WIP', holdReason: '', assignedGroupId: null as number | null, actorGroupIds: [] as number[] })
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const actionStatus = trigger === 'qa-completed' ? 'Ready to Ship' : trigger === 'shipment-shipped' ? 'Shipped' : null
@@ -34,6 +34,7 @@ export function WorkflowTestPanel({ graph, options, result, onResult, onClose, o
     <header><div><h3><FlaskConical size={17} /> Test a path</h3><p>Use sample values to see where work would go. No shipments are changed.</p></div><button type="button" className="workflow-icon-button" onClick={onClose} aria-label="Close path tester"><X size={17} /></button></header>
     <form onSubmit={event => { event.preventDefault(); void run() }}><fieldset disabled={busy}>
       <label><span>Action</span><select value={trigger} onChange={event => { setTrigger(event.target.value); onResult(null) }}>{TRIGGERS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+      {(trigger === 'shipment-team-queued' || graph.nodes.some(node => node.field === 'assignedTeam')) && <label><span>Responsible team</span><select value={context.assignedGroupId ?? ''} onChange={event => { setContext({ ...context, assignedGroupId: Number(event.target.value) || null }); onResult(null) }}><option value="">No team selected</option>{options.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label>}
       {(['customer', 'taskType', 'status', 'holdReason'] as const).map(field => <label key={field}><span>{{ customer: 'Customer', taskType: 'Task type', status: actionStatus ? 'Status after action' : 'Status', holdReason: 'Hold reason' }[field]}</span><input maxLength={240} value={field === 'status' ? actionStatus ?? context.status : context[field]} disabled={field === 'status' && !!actionStatus} placeholder="Sample value" onChange={event => { setContext({ ...context, [field]: event.target.value }); onResult(null) }} /></label>)}
       <button className="solid-button" type="submit"><Play size={14} />{busy ? 'Testing…' : 'Run test'}</button>
     </fieldset>

@@ -34,7 +34,7 @@ public sealed class QualityShipmentService(
         if (shipment is null) return null;
         var teamContext = await teams.GetContextAsync(access.UserId, cancellationToken);
         EnsureRecordAccess(shipment, access, teamContext);
-        return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0);
+        return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext);
     }
 
     public async Task<QualityShipmentListDto> ListAsync(
@@ -76,7 +76,7 @@ public sealed class QualityShipmentService(
                     .Take(500)
                     .ToListAsync(cancellationToken);
         return new QualityShipmentListDto(
-            shipments.Select(shipment => ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0)).ToList(),
+            shipments.Select(shipment => ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext)).ToList(),
             total,
             normalizedStatus,
             normalizedScope,
@@ -248,7 +248,7 @@ public sealed class QualityShipmentService(
                             .OrderBy(shipment => shipment.ShipDate ?? DateOnly.MaxValue)
                             .ThenBy(shipment => shipment.QaArrivalDate ?? DateOnly.MaxValue)
                             .ThenBy(shipment => shipment.Id)
-                            .Select(shipment => ToDto(shipment, access, canViewAssignment))
+                            .Select(shipment => ToDto(shipment, access, canViewAssignment, teamContext))
                             .ToList());
                 })
                 .OrderByDescending(user => user.Metrics.Overdue)
@@ -260,7 +260,7 @@ public sealed class QualityShipmentService(
         var normalizedQueue = NormalizeDashboardQueue(queue);
         var normalizedPage = Math.Max(1, page ?? 1);
         var normalizedPageSize = Math.Clamp(pageSize ?? 12, 1, 100);
-        IQueryable<QualityShipment> selectedQuery = visibleQuery;
+        var selectedQuery = normalizedQueue == "completed" ? visibleQuery : visibleQuery.Where(shipment => !shipment.IsShipped);
         switch (normalizedQueue)
         {
             case "completed":
@@ -310,17 +310,19 @@ public sealed class QualityShipmentService(
                 break;
         }
         var queueTotal = await selectedQuery.CountAsync(cancellationToken);
-        selectedQuery = normalizedQueue == "completed"
-            ? selectedQuery.OrderByDescending(shipment => shipment.ShippedAt).ThenByDescending(shipment => shipment.Id)
-            : selectedQuery.OrderBy(shipment => shipment.ShipDate == null)
-                .ThenBy(shipment => shipment.ShipDate)
-                .ThenBy(shipment => shipment.QaArrivalDate)
-                .ThenBy(shipment => shipment.Id);
-        var selectedShipments = await selectedQuery
-            .Skip((normalizedPage - 1) * normalizedPageSize)
-            .Take(normalizedPageSize)
-            .ToListAsync(cancellationToken);
-        var selectedDtos = selectedShipments.Select(shipment => ToDto(shipment, access, canViewAssignment)).ToList();
+        var offset = (normalizedPage - 1) * normalizedPageSize;
+        var selectedShipments = normalizedQueue == "completed" && db.Database.IsSqlite()
+            ? (await selectedQuery.ToListAsync(cancellationToken))
+                .OrderByDescending(shipment => shipment.ShippedAt).ThenByDescending(shipment => shipment.Id)
+                .Skip(offset).Take(normalizedPageSize).ToList()
+            : await (normalizedQueue == "completed"
+                    ? selectedQuery.OrderByDescending(shipment => shipment.ShippedAt).ThenByDescending(shipment => shipment.Id)
+                    : selectedQuery.OrderBy(shipment => shipment.ShipDate == null)
+                        .ThenBy(shipment => shipment.ShipDate)
+                        .ThenBy(shipment => shipment.QaArrivalDate)
+                        .ThenBy(shipment => shipment.Id))
+                .Skip(offset).Take(normalizedPageSize).ToListAsync(cancellationToken);
+        var selectedDtos = selectedShipments.Select(shipment => ToDto(shipment, access, canViewAssignment, teamContext)).ToList();
 
         return new QualityDashboardDto(
             Metrics(reviewQueue, canViewDollarValue),
@@ -331,7 +333,7 @@ public sealed class QualityShipmentService(
             groupQueue.Where(shipment => !shipment.IsShipped)
                 .OrderBy(shipment => shipment.ShipDate ?? DateOnly.MaxValue)
                 .ThenBy(shipment => shipment.Id)
-                .Select(shipment => ToDto(shipment, access, canViewAssignment))
+                .Select(shipment => ToDto(shipment, access, canViewAssignment, teamContext))
                 .ToList(),
             Metrics(unassigned, canViewDollarValue),
             normalizedQueue == "unassigned" ? selectedDtos : [],
@@ -411,8 +413,26 @@ public sealed class QualityShipmentService(
             Version = 1
         };
         ApplyParts(shipment, normalizedParts);
-        var rule = await assignments.ApplyFirstMatchingRuleAsync(shipment, cancellationToken);
-        var assignmentApplied = rule is not null;
+        var explicitAssignment = dto.AssignedGroupId.HasValue;
+        if (!explicitAssignment && dto.AssignedUserId.HasValue)
+            throw new ArgumentException("Select a Quality team before assigning a user.");
+        if (explicitAssignment)
+        {
+            var teamContext = await teams.GetContextAsync(access.UserId, cancellationToken);
+            var teamId = dto.AssignedGroupId!.Value;
+            if (!teamContext.IsMember(teamId) && !access.HasPermission(QualityAssurancePermissions.AssignmentGroup))
+                throw new UnauthorizedAccessException("You cannot assign a new shipment to this Quality team.");
+            if (dto.AssignedUserId.HasValue && dto.AssignedUserId != access.UserId && !teamContext.IsManager(teamId)
+                && !access.HasPermission(QualityAssurancePermissions.AssignmentUser))
+                throw new UnauthorizedAccessException("You cannot assign another person in this Quality team.");
+            var team = await teams.FindActiveTeamAsync(teamId, cancellationToken)
+                ?? throw new ArgumentException("Select an active Quality team.");
+            ApplyAssignment(shipment, team, await ResolveAssigneeAsync(team.Id, dto.AssignedUserId, cancellationToken));
+        }
+        else
+        {
+            await assignments.ApplyFirstMatchingRuleAsync(shipment, cancellationToken);
+        }
         if (!string.IsNullOrWhiteSpace(shipment.Comments))
         {
             shipment.CommentThread.Add(new QualityShipmentComment
@@ -424,35 +444,17 @@ public sealed class QualityShipmentService(
                 CreatedAt = now
             });
         }
-        if (rule is null)
-        {
-            var teamContext = await teams.GetContextAsync(access.UserId, cancellationToken);
-            foreach (var teamId in teamContext.TeamIds.OrderBy(id => id))
-            {
-                var team = await teams.FindActiveTeamAsync(teamId, cancellationToken);
-                var member = team?.Members.SingleOrDefault(candidate => candidate.AppUserId == access.UserId);
-                if (team is null || member is null) continue;
-                shipment.AssignedGroupId = team.Id;
-                shipment.AssignedGroupName = team.Name;
-                shipment.AssignedUserId = member.AppUserId;
-                shipment.AssignedAccountName = member.AccountName;
-                shipment.AssignedDisplayName = member.DisplayName;
-                shipment.IsOperationalTeamAssignment = true;
-                assignmentApplied = true;
-                break;
-            }
-        }
         if (shipment.AssignedUserId.HasValue)
             shipment.Status = QualityShipmentStatusRules.ForAssignedGroup(shipment.AssignedGroupName)
                 ?? shipment.Status;
-        await Workflows.ApplyAsync("shipment-created", shipment, access, cancellationToken);
-        assignmentApplied |= shipment.AssignedGroupId.HasValue;
+        await Workflows.ApplyAsync("shipment-created", shipment, access, cancellationToken, preserveAssignment: explicitAssignment);
+        await ApplyTeamQueueWorkflowAsync(shipment, access, cancellationToken);
         db.Shipments.Add(shipment);
         AddAudit(shipment, access, "Created", "salesOrderNumber", null, shipment.SalesOrderNumber, now);
         AddAudit(
             shipment,
             access,
-            assignmentApplied ? "AutoAssigned" : "AssignmentPending",
+            explicitAssignment ? "Assigned" : shipment.AssignedGroupId.HasValue ? "AutoAssigned" : "AssignmentPending",
             "assignment",
             null,
             AssignmentLabel(shipment),
@@ -501,7 +503,8 @@ public sealed class QualityShipmentService(
             .Include(candidate => candidate.Parts)
             .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
         if (shipment is null) return null;
-        EnsureRecordAccess(shipment, access, await teams.GetContextAsync(access.UserId, cancellationToken));
+        var teamContext = await teams.GetContextAsync(access.UserId, cancellationToken);
+        EnsureRecordAccess(shipment, access, teamContext);
         PrepareVersion(shipment, dto.Version);
         var now = DateTimeOffset.UtcNow;
         var changedRoutingInput = false;
@@ -539,7 +542,7 @@ public sealed class QualityShipmentService(
             changedRoutingInput |= field.Key is "customer" or "taskType";
             ApplyChange(shipment, field.Key, change.Value, access, now);
         }
-        if (!db.ChangeTracker.HasChanges()) return ToDto(shipment, access);
+        if (!db.ChangeTracker.HasChanges()) return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext);
         if (changedRoutingInput && !shipment.IsOperationalTeamAssignment)
             await assignments.ApplyFirstMatchingRuleAsync(shipment, cancellationToken);
         await Workflows.ApplyAsync("shipment-updated", shipment, access, cancellationToken);
@@ -551,7 +554,7 @@ public sealed class QualityShipmentService(
         await db.SaveChangesAsync(cancellationToken);
         if (integrationSync is not null && changedShipperNumber)
             await integrationSync.TrySyncShipmentAsync(shipment.Id, cancellationToken);
-        return ToDto(shipment, access);
+        return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext);
     }
 
     public async Task<QualityShipmentDto?> AssignAsync(
@@ -567,82 +570,88 @@ public sealed class QualityShipmentService(
         var teamContext = await teams.GetContextAsync(access.UserId, cancellationToken);
         EnsureRecordAccess(shipment, access, teamContext);
         PrepareVersion(shipment, dto.Version);
-        var team = dto.GroupId.HasValue
-            ? await teams.FindActiveTeamAsync(dto.GroupId.Value, cancellationToken)
-                ?? throw new ArgumentException("Select an active Quality team.")
-            : null;
-        var managesTargetTeam = team is not null && teamContext.IsManager(team.Id);
-        var managesCurrentTeam = shipment.IsOperationalTeamAssignment
-            && shipment.AssignedGroupId.HasValue
-            && teamContext.IsManager(shipment.AssignedGroupId.Value);
-        var confirmsLegacyAssignment = !string.IsNullOrWhiteSpace(shipment.LegacyAssigneeTag)
-            && dto.GroupId == (shipment.IsOperationalTeamAssignment ? shipment.AssignedGroupId : null)
-            && dto.UserId == (shipment.IsOperationalTeamAssignment ? shipment.AssignedUserId : null);
-        if (confirmsLegacyAssignment
-            && !access.HasPermission(QualityAssurancePermissions.AssignmentGroup)
-            && !access.HasPermission(QualityAssurancePermissions.AssignmentUser)
-            && !managesTargetTeam
-            && !managesCurrentTeam)
-            throw new UnauthorizedAccessException("You do not have permission to confirm legacy assignments.");
-        if (dto.GroupId != (shipment.IsOperationalTeamAssignment ? shipment.AssignedGroupId : null)
+        if (shipment.IsShipped) throw new ArgumentException("Shipped records cannot be reassigned.");
+        var currentGroupId = shipment.IsOperationalTeamAssignment ? shipment.AssignedGroupId : null;
+        var currentUserId = shipment.IsOperationalTeamAssignment ? shipment.AssignedUserId : null;
+        if (dto.ClaimForSelf && !CanClaim(shipment, teamContext))
+            throw new UnauthorizedAccessException("You can only claim unowned work in your own Quality team queue.");
+        var groupId = dto.ClaimForSelf ? currentGroupId : dto.GroupId;
+        var userId = dto.ClaimForSelf ? access.UserId : dto.UserId;
+        if (!groupId.HasValue) throw new ArgumentException("Choose a responsible Quality team.");
+        var team = await teams.FindActiveTeamAsync(groupId.Value, cancellationToken)
+            ?? throw new ArgumentException("Select an active Quality team.");
+        var managesTargetTeam = teamContext.IsManager(team.Id);
+        if (groupId != currentGroupId
             && !access.HasPermission(QualityAssurancePermissions.AssignmentGroup))
         {
-            var managerCanMove = managesTargetTeam || (team is null && managesCurrentTeam);
-            if (!managerCanMove)
+            if (!managesTargetTeam)
                 throw new UnauthorizedAccessException(
                     "Team managers can route shipments only within teams they manage.");
         }
-        if ((dto.UserId != (shipment.IsOperationalTeamAssignment ? shipment.AssignedUserId : null))
+        if (!dto.ClaimForSelf && userId != currentUserId
             && !access.HasPermission(QualityAssurancePermissions.AssignmentUser)
-            && !managesTargetTeam
-            && !(team is null && dto.UserId is null && managesCurrentTeam))
+            && !managesTargetTeam)
             throw new UnauthorizedAccessException("You do not have permission to assign users in this Quality team.");
+        if (groupId == currentGroupId && userId == currentUserId)
+            return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext);
 
-        QualityTeamMember? user = null;
-        if (dto.UserId.HasValue)
-        {
-            if (team is null) throw new ArgumentException("Select a Quality team before assigning a user.");
-            user = (await teams.GetActiveMembersAsync(team.Id, cancellationToken))
-                .SingleOrDefault(candidate => candidate.AppUserId == dto.UserId.Value)
-                ?? throw new ArgumentException("The selected user must be active and belong to the selected Quality team.");
-        }
-
-        if (shipment.IsOperationalTeamAssignment
-            && dto.GroupId == shipment.AssignedGroupId
-            && dto.UserId == shipment.AssignedUserId
-            && string.IsNullOrWhiteSpace(shipment.LegacyAssigneeTag))
-            return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0);
-
+        var user = await ResolveAssigneeAsync(team.Id, userId, cancellationToken);
         var old = !string.IsNullOrWhiteSpace(shipment.LegacyAssigneeTag)
             ? $"Legacy tag: {shipment.LegacyAssigneeTag}"
             : AssignmentValue(shipment);
         var oldAction = shipment.NextAction;
         var oldStatus = shipment.Status;
-        shipment.AssignedGroupId = team?.Id;
-        shipment.AssignedGroupName = team?.Name;
-        shipment.AssignedUserId = user?.AppUserId;
-        shipment.AssignedAccountName = user?.AccountName;
-        shipment.AssignedDisplayName = user?.DisplayName;
-        shipment.IsOperationalTeamAssignment = team is not null;
-        shipment.LegacyAssigneeTag = null;
-        if (user is not null) shipment.NextAction = user.DisplayName;
-        var assignmentStatus = user is null ? null : QualityShipmentStatusRules.ForAssignedGroup(team?.Name);
-        if (assignmentStatus is not null) shipment.Status = assignmentStatus;
+        ApplyAssignment(shipment, team, user, updateStatus: !dto.ClaimForSelf);
         var now = DateTimeOffset.UtcNow;
         shipment.LastWorkedAt = now;
         shipment.UpdatedAt = now;
         shipment.UpdatedByAccountName = access.AccountName;
         shipment.UpdatedByDisplayName = access.DisplayName;
         shipment.Version++;
-        await Workflows.ApplyAsync("assignment-changed", shipment, access, cancellationToken);
+        await Workflows.ApplyAsync("assignment-changed", shipment, access, cancellationToken, preserveAssignment: dto.ClaimForSelf);
+        if (shipment.AssignedGroupId != currentGroupId || currentUserId.HasValue)
+            await ApplyTeamQueueWorkflowAsync(shipment, access, cancellationToken);
         AddAudit(shipment, access, "Assigned", "assignment", old, AssignmentValue(shipment), now);
         if (oldAction != shipment.NextAction)
             AddAudit(shipment, access, "Updated", "nextAction", oldAction, shipment.NextAction, now);
         if (oldStatus != shipment.Status)
             AddAudit(shipment, access, "Updated", "status", oldStatus, shipment.Status, now);
         await db.SaveChangesAsync(cancellationToken);
-        return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0);
+        return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext);
     }
+
+    private async Task<QualityTeamMember?> ResolveAssigneeAsync(int teamId, int? userId, CancellationToken cancellationToken) =>
+        userId.HasValue
+            ? (await teams.GetActiveMembersAsync(teamId, cancellationToken))
+                .SingleOrDefault(candidate => candidate.AppUserId == userId.Value)
+                ?? throw new ArgumentException("The selected user must be active and belong to the selected Quality team.")
+            : null;
+
+    private static void ApplyAssignment(QualityShipment shipment, QualityTeam team, QualityTeamMember? user, bool updateStatus = true)
+    {
+        shipment.AssignedGroupId = team.Id;
+        shipment.AssignedGroupName = team.Name;
+        shipment.AssignedUserId = user?.AppUserId;
+        shipment.AssignedAccountName = user?.AccountName;
+        shipment.AssignedDisplayName = user?.DisplayName;
+        shipment.IsOperationalTeamAssignment = true;
+        shipment.LegacyAssigneeTag = null;
+        shipment.NextAction = user?.DisplayName ?? team.Name;
+        if (user is not null && updateStatus)
+            shipment.Status = QualityShipmentStatusRules.ForAssignedGroup(team.Name) ?? shipment.Status;
+    }
+
+    private async Task ApplyTeamQueueWorkflowAsync(
+        QualityShipment shipment, QualityAssuranceAccessProfile access, CancellationToken cancellationToken)
+    {
+        if (!shipment.IsShipped && shipment.IsOperationalTeamAssignment && shipment.AssignedGroupId.HasValue
+            && !shipment.AssignedUserId.HasValue)
+            await Workflows.ApplyAsync("shipment-team-queued", shipment, access, cancellationToken);
+    }
+
+    private static bool CanClaim(QualityShipment shipment, QualityTeamContext? context) =>
+        !shipment.IsShipped && shipment.IsOperationalTeamAssignment && !shipment.AssignedUserId.HasValue
+        && shipment.AssignedGroupId is int teamId && context?.IsMember(teamId) == true;
 
     public async Task<QualityShipmentDto?> MarkShippedAsync(
         int id,
@@ -685,7 +694,8 @@ public sealed class QualityShipmentService(
             .Include(candidate => candidate.Parts)
             .SingleOrDefaultAsync(candidate => candidate.Id == id, cancellationToken);
         if (shipment is null) return null;
-        EnsureRecordAccess(shipment, access, await teams.GetContextAsync(access.UserId, cancellationToken));
+        var teamContext = await teams.GetContextAsync(access.UserId, cancellationToken);
+        EnsureRecordAccess(shipment, access, teamContext);
         PrepareVersion(shipment, version);
         if (shipment.IsShipped)
             throw new ArgumentException("A shipped record cannot be returned to the Shipper queue.");
@@ -718,7 +728,7 @@ public sealed class QualityShipmentService(
         AddAudit(shipment, access, "QaCompleted", "status", oldStatus, shipment.Status, now);
         AddAudit(shipment, access, "Assigned", "assignment", oldAssignment, AssignmentValue(shipment), now);
         await db.SaveChangesAsync(cancellationToken);
-        return ToDto(shipment, access);
+        return ToDto(shipment, access, teamContext.ManagedTeamIds.Count > 0, teamContext);
     }
 
     public async Task<IReadOnlyList<QualityShipmentAuditDto>?> AuditAsync(
@@ -930,6 +940,9 @@ public sealed class QualityShipmentService(
             "ship-date" => descending
                 ? query.OrderBy(shipment => shipment.ShipDate == null).ThenByDescending(shipment => shipment.ShipDate)
                 : query.OrderBy(shipment => shipment.ShipDate == null).ThenBy(shipment => shipment.ShipDate),
+            "shipped-at" => descending
+                ? query.OrderBy(shipment => shipment.ShippedAt == null).ThenByDescending(shipment => shipment.ShippedAt)
+                : query.OrderBy(shipment => shipment.ShippedAt == null).ThenBy(shipment => shipment.ShippedAt),
             "hold-reason" => descending ? query.OrderByDescending(shipment => shipment.HoldReason) : query.OrderBy(shipment => shipment.HoldReason),
             "source-scheduled" => descending ? query.OrderByDescending(shipment => shipment.SourceRequestedDate) : query.OrderBy(shipment => shipment.SourceRequestedDate),
             "action" when canViewAction && canViewAssignments => descending
@@ -952,7 +965,7 @@ public sealed class QualityShipmentService(
     }
 
     private static bool RequiresClientSortForSqlite(string sort) =>
-        sort is "quantity" or "dollar-value" or "last-worked" or "queue-age";
+        sort is "quantity" or "dollar-value" or "last-worked" or "queue-age" or "shipped-at";
 
     private static IOrderedEnumerable<QualityShipment> ApplyClientSort(
         IEnumerable<QualityShipment> shipments,
@@ -971,6 +984,9 @@ public sealed class QualityShipmentService(
             "last-worked" => descending
                 ? shipments.OrderByDescending(shipment => shipment.LastWorkedAt)
                 : shipments.OrderBy(shipment => shipment.LastWorkedAt),
+            "shipped-at" => descending
+                ? shipments.OrderBy(shipment => shipment.ShippedAt == null).ThenByDescending(shipment => shipment.ShippedAt)
+                : shipments.OrderBy(shipment => shipment.ShippedAt == null).ThenBy(shipment => shipment.ShippedAt),
             "queue-age" => descending
                 ? shipments.OrderBy(shipment => shipment.CreatedAt)
                 : shipments.OrderByDescending(shipment => shipment.CreatedAt),
@@ -1001,6 +1017,7 @@ public sealed class QualityShipmentService(
             "quantity" => "quantity",
             "dollar-value" or "dollarvalue" => "dollar-value",
             "ship-date" or "shipdate" => "ship-date",
+            "shipped-at" => "shipped-at",
             "hold-reason" or "holdreason" => "hold-reason",
             "source-scheduled" or "sourcerequesteddate" => "source-scheduled",
             "action" => "action",
@@ -1027,7 +1044,7 @@ public sealed class QualityShipmentService(
         "customer" => access.HasPermission(QualityAssurancePermissions.CustomerView),
         "quantity" => access.HasPermission(QualityAssurancePermissions.QuantityView),
         "dollar-value" => access.HasPermission(QualityAssurancePermissions.DollarValueView),
-        "ship-date" => access.HasPermission(QualityAssurancePermissions.ShipDateView),
+        "ship-date" or "shipped-at" => access.HasPermission(QualityAssurancePermissions.ShipDateView),
         "hold-reason" => access.HasPermission(QualityAssurancePermissions.HoldReasonView),
         "source-scheduled" => access.HasPermission(QualityAssurancePermissions.SourceRequestedDateView),
         "action" => access.HasPermission(QualityAssurancePermissions.ActionView)
@@ -1320,7 +1337,8 @@ public sealed class QualityShipmentService(
     private static QualityShipmentDto ToDto(
         QualityShipment shipment,
         QualityAssuranceAccessProfile access,
-        bool canManageAssignments = false)
+        bool canManageAssignments = false,
+        QualityTeamContext? teamContext = null)
     {
         var canAssignment = canManageAssignments
             || access.HasPermission(QualityAssurancePermissions.AssignmentView);
@@ -1382,13 +1400,14 @@ public sealed class QualityShipmentService(
             canShipDate ? DueState(shipment) : "Hidden",
             shipment.CreatedAt,
             shipment.UpdatedAt,
-            shipment.ShippedAt,
+            canShipDate ? shipment.ShippedAt : null,
             shipment.ExternalShipmentUrl,
             shipment.ExternalShipmentStatus,
             shipment.ExternalSyncProvider,
             shipment.ExternalSyncError,
             shipment.ExternalSyncedAt,
-            CompletionDays(shipment));
+            CompletionDays(shipment),
+            CanClaim(shipment, teamContext));
     }
 
     private static T? Visible<T>(QualityAssuranceAccessProfile access, string permission, T? value) =>

@@ -176,6 +176,7 @@ type WorklistColumnKey =
   | 'quantity'
   | 'dollarValue'
   | 'shipDate'
+  | 'shippedAt'
   | 'holdReason'
   | 'sourceRequestedDate'
   | 'action'
@@ -199,6 +200,7 @@ const SORT_PARAMETERS: Record<WorklistColumnKey, string> = {
   quantity: 'quantity',
   dollarValue: 'dollar-value',
   shipDate: 'ship-date',
+  shippedAt: 'shipped-at',
   holdReason: 'hold-reason',
   sourceRequestedDate: 'source-scheduled',
   action: 'action',
@@ -238,18 +240,22 @@ function actionOwner(shipment: Shipment, canViewAssignment: boolean) {
 
 function ShipmentForm({
   shipment,
+  assignmentOptions,
   fields,
   canSave,
   onClose,
   onSaved,
 }: {
   shipment?: Shipment | null
+  assignmentOptions?: AssignmentOptions | null
   fields: FieldAccess[]
   canSave: boolean
   onClose: () => void
   onSaved: (shipment: Shipment) => void
 }) {
   const [draft, setDraft] = useState(() => draftFor(shipment))
+  const [groupId, setGroupId] = useState('')
+  const [userId, setUserId] = useState('')
   const creationRequestId = useRef(crypto.randomUUID())
   const formRef = useRef<HTMLFormElement>(null)
   const [saving, setSaving] = useState(false)
@@ -258,6 +264,9 @@ function ShipmentForm({
   const [error, setError] = useState<string | null>(null)
   const editable = useMemo(() => new Map(fields.map((field) => [field.key, field.canEdit])), [fields])
   const creating = !shipment
+  const creationTeams = assignmentOptions?.groups.filter((team) => assignmentOptions.creationGroupIds?.includes(team.id)) ?? []
+  const creationMembers = assignmentOptions?.users.filter((member) => member.groupIds.includes(Number(groupId))
+    && (member.id === assignmentOptions.currentUserId || assignmentOptions.userAssignableGroupIds?.includes(Number(groupId)))) ?? []
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
@@ -354,6 +363,8 @@ function ShipmentForm({
             : null,
           parts,
           creationRequestId: creationRequestId.current,
+          assignedGroupId: groupId ? Number(groupId) : null,
+          assignedUserId: userId ? Number(userId) : null,
         })
         saved = await qualityApi<Shipment>('/api/shipments', { method: 'POST', body: JSON.stringify(body) })
       } else {
@@ -434,6 +445,17 @@ function ShipmentForm({
             {canUse('holdReason') && <label className="span-2"><span>Hold Reason</span><textarea rows={3} value={draft.holdReason} onChange={(event) => update('holdReason', event.target.value)} /></label>}
             {creating && canUse('comments') && <label className="span-2"><span>Initial Comment</span><textarea rows={3} value={draft.comments} onChange={(event) => update('comments', event.target.value)} /></label>}
           </div>
+          {creating && <fieldset className="assignment-fields shipment-creation-assignment">
+            <legend>Assignment (Optional)</legend>
+            <label><span>Responsible Team</span><select value={groupId} onChange={(event) => { setGroupId(event.target.value); setUserId('') }}>
+              <option value="">Automatic Routing / Manager Review</option>
+              {creationTeams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+            </select><small>If no team is selected and no rule matches, the shipment goes to Needs Assignment.</small></label>
+            <label><span>Individual Owner</span><select value={userId} disabled={!groupId} onChange={(event) => setUserId(event.target.value)}>
+              <option value="">{groupId ? 'Team Queue' : 'Choose a team first'}</option>
+              {creationMembers.map((member) => <option key={member.id} value={member.id}>{member.id === assignmentOptions?.currentUserId ? 'Assign to me' : member.displayName}</option>)}
+            </select></label>
+          </fieldset>}
           {lookupMessage && <p className="notice success">{lookupMessage}</p>}
           {!canSave && <p className="notice error"><AlertTriangle size={16} />Your current access does not allow {creating ? 'creating shipments' : 'editing this shipment'}.</p>}
           <footer><button className="button ghost" type="button" onClick={onClose}>Cancel</button><button className="button primary" disabled={saving || !canSave} type="submit">{saving ? 'Saving...' : creating ? 'Add to queue' : 'Save changes'}</button></footer>
@@ -553,6 +575,7 @@ function DetailDrawer({
           <section className="detail-section"><h3>Shipment Details</h3><dl>
             {visible('qaArrivalDate') && <div><dt>Shipment Arrival</dt><dd>{formatDate(shipment.qaArrivalDate)}</dd></div>}
             {visible('shipDate') && <div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>}
+            {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatDate(shipment.shippedAt)}</dd></div>}
             {visible('purchaseOrderNumber') && <div><dt>P.O.</dt><dd>{shipment.purchaseOrderNumber || 'Not set'}</dd></div>}
             {visible('salesOrderNumber') && <div><dt>Shipper Number</dt><dd>{shipment.salesOrderNumber || 'Not set'}</dd></div>}
             {visible('taskType') && <div><dt>Task Type</dt><dd>{shipment.taskType || 'Not set'}</dd></div>}
@@ -631,6 +654,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
     pendingDeepLink.current = deepLink
     if (deepLink.notificationId) {
       void qualityApi<void>(`/api/notifications/${deepLink.notificationId}/read`, { method: 'POST' })
+        .then(() => window.dispatchEvent(new Event('arda:quality-mentions-updated')))
         .catch(() => {
           // The shipment remains directly accessible even if the inbox marker
           // could not be updated. The consumed URL prevents reopen loops.
@@ -747,6 +771,8 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
   const canAssignUser = canRunQualityAction(user, 'assignment-changed',
     assignmentOptions?.canAssignUser ?? user.permissions.includes(PERMISSIONS.assignmentUser))
   const canAssign = canViewAssignment && (canAssignGroup || canAssignUser)
+  const canAssignShipment = (shipment: Shipment) => !shipment.isShipped
+    && (canAssign || canRunQualityAction(user, 'assignment-changed', shipment.canClaim === true))
   const availableColumns = useMemo<WorklistColumn[]>(() => [
     visibleFields.has('status') && { key: 'status', label: 'Status', width: 145 },
     visibleFields.has('salesOrderNumber') && { key: 'salesOrderNumber', label: 'Shipper Number', width: 125 },
@@ -757,13 +783,14 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
     visibleFields.has('quantity') && { key: 'quantity', label: 'Quantity', width: 65 },
     visibleFields.has('dollarValue') && { key: 'dollarValue', label: 'Dollar Value', width: 105 },
     visibleFields.has('shipDate') && { key: 'shipDate', label: 'Ship By', width: 125 },
+    status !== 'open' && visibleFields.has('shipDate') && { key: 'shippedAt', label: 'Ship Date', width: 125 },
     visibleFields.has('holdReason') && { key: 'holdReason', label: 'Hold Reason', width: 155 },
     visibleFields.has('sourceRequestedDate') && { key: 'sourceRequestedDate', label: 'Source Scheduled', width: 105 },
     (visibleFields.has('nextAction') || canViewAssignment) && { key: 'action', label: 'Action', width: 180 },
     visibleFields.has('lastWorkedAt') && { key: 'lastWorkedAt', label: 'Last Worked', width: 105 },
     visibleFields.has('comments') && { key: 'comments', label: 'Comments', width: 185 },
     { key: 'queueAge', label: 'Queue Age', width: 65 },
-  ].filter(Boolean) as WorklistColumn[], [canViewAssignment, visibleFields])
+  ].filter(Boolean) as WorklistColumn[], [canViewAssignment, status, visibleFields])
   const worklistColumns = useMemo<WorklistColumn[]>(() => {
     const byKey = new Map(availableColumns.map((column) => [column.key, column]))
     const configured = layout?.columns ?? availableColumns.map((column) => ({
@@ -983,7 +1010,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
   function renderAction(shipment: Shipment, compact = false) {
     const owner = actionOwner(shipment, canViewAssignment)
     const content = <><span className="action-owner-name">{owner.primary}</span><small>{owner.secondary}</small></>
-    return canAssign ? (
+    return canAssignShipment(shipment) ? (
       <button className={`action-owner ${owner.isUnassigned ? 'is-unassigned' : ''} ${compact ? 'compact' : ''}`} type="button" onClick={(event) => openAssignment(event, shipment)} aria-label={`Assign ${shipment.salesOrderNumber ?? `shipment ${shipment.id}`}. Current owner: ${owner.primary}`}>
         <UserRoundCheck size={15} aria-hidden="true" />
         <span>{content}</span>
@@ -1002,6 +1029,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
       case 'quantity': return <td className="numeric" key={key}>{shipment.quantity?.toLocaleString() ?? '—'}</td>
       case 'dollarValue': return <td className="numeric" key={key}>{formatCurrency(shipment.dollarValue)}</td>
       case 'shipDate': return <td className="ship-by-cell" key={key}><strong>{formatDate(shipment.shipDate)}</strong><span className={`due-pill ${shipment.dueState.toLowerCase().replaceAll(' ', '-')}`}><span />{shipment.dueState}</span></td>
+      case 'shippedAt': return <td key={key}>{shipment.isShipped ? formatDate(shipment.shippedAt) : null}</td>
       case 'holdReason': return <td className="long-cell" key={key}><Highlight value={shipment.holdReason ?? ''} query={deferredSearch} /></td>
       case 'sourceRequestedDate': return <td key={key}>{formatDate(shipment.sourceRequestedDate)}</td>
       case 'action': return <td className="action-cell" key={key}>{renderAction(shipment)}</td>
@@ -1090,8 +1118,8 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
               <article className={`shipping-card ${shipment.dueState === 'Past due' ? 'past-due' : ''}`} key={shipment.id}>
                 <header><span className={`status-badge ${shipment.isShipped ? 'shipped' : ''}`}>{shipment.status ?? 'Status hidden'}</span><span className={`due-pill ${shipment.dueState.toLowerCase().replaceAll(' ', '-')}`}><span />{shipment.dueState}</span></header>
                 <div className="shipping-card-identity"><strong><Highlight value={shipment.salesOrderNumber ?? `Shipment ${shipment.id}`} query={deferredSearch} /></strong><span><Highlight value={shipment.customer ?? 'Customer hidden'} query={deferredSearch} /> · <Highlight value={shipment.partNumber ?? 'Part hidden'} query={deferredSearch} /></span>{shipment.purchaseOrderNumber && <small>P.O. <Highlight value={shipment.purchaseOrderNumber} query={deferredSearch} /></small>}</div>
-                <dl><div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div><div><dt>Queue Age</dt><dd>{ageInDays(shipment.createdAt)} days</dd></div></dl>
-                {(visibleFields.has('nextAction') || canViewAssignment) && <div className="shipping-card-action"><span>Action</span>{renderAction(shipment, true)}</div>}
+                <dl><div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>{shipment.isShipped && visibleFields.has('shipDate') && <div><dt>Ship Date</dt><dd>{formatDate(shipment.shippedAt)}</dd></div>}<div><dt>Queue Age</dt><dd>{ageInDays(shipment.createdAt)} days</dd></div></dl>
+                {(visibleFields.has('nextAction') || canViewAssignment || canAssignShipment(shipment)) && <div className="shipping-card-action"><span>Action</span>{renderAction(shipment, true)}</div>}
                 <button className="shipping-card-details" type="button" onClick={() => openShipment(shipment)}>View Shipment Details <ChevronRight size={15} /></button>
               </article>
             ))}
@@ -1100,9 +1128,9 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
         ) : <div className="empty-state"><ClipboardList size={28} /><h3>{status === 'open' ? 'No Open Shipments In This Queue' : 'No Closed Shipments In This Queue'}</h3><p>Adjust the scope or search, or add a shipment if you have permission.</p></div>}
       </section>
 
-      {selected && !editing && !assigning && !commentsOpen && <DetailDrawer shipment={selected} user={user} fields={fields} canViewAssignment={canViewAssignment} canAssign={canAssign} onClose={() => setSelected(null)} onEdit={() => setEditing(true)} onAssign={() => { setAssignmentOrigin('detail'); setAssigning(true) }} onOpenComments={() => setCommentsOpen(true)} onUpdated={accepted} />}
+      {selected && !editing && !assigning && !commentsOpen && <DetailDrawer shipment={selected} user={user} fields={fields} canViewAssignment={canViewAssignment} canAssign={canAssignShipment(selected)} onClose={() => setSelected(null)} onEdit={() => setEditing(true)} onAssign={() => { setAssignmentOrigin('detail'); setAssigning(true) }} onOpenComments={() => setCommentsOpen(true)} onUpdated={accepted} />}
       {selected && commentsOpen && <ShipmentCommentsDrawer shipment={selected} currentUser={user} canPost={fields.some((field) => field.key === 'comments' && field.canEdit)} onClose={closeComments} onMessageSent={() => setRefresh((value) => value + 1)} />}
-      {creating && <ShipmentForm fields={fields} canSave={canCreate} onClose={() => setCreating(false)} onSaved={created} />}
+      {creating && <ShipmentForm fields={fields} assignmentOptions={assignmentOptions} canSave={canCreate} onClose={() => setCreating(false)} onSaved={created} />}
       {editing && selected && <ShipmentForm shipment={selected} fields={fields} canSave={canEdit} onClose={() => setEditing(false)} onSaved={accepted} />}
       {assigning && selected && <AssignmentDialog shipment={selected} onClose={closeAssignment} onSaved={assignmentAccepted} />}
       {successMessage && <div className="shipment-success-toast" role="status" aria-live="polite"><CheckCircle2 size={17} /><span>{successMessage}</span><button type="button" onClick={() => setSuccessMessage(null)} aria-label="Dismiss success message"><X size={14} /></button></div>}

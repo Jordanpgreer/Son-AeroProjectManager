@@ -40,12 +40,17 @@ export default function ShipmentAssignmentForm({
   const members = options?.users.filter((user) => user.groupIds.includes(Number(groupId))) ?? []
   const unavailableGroup = Boolean(groupId && !groups.some((team) => team.id === Number(groupId)))
   const unavailableOwner = Boolean(userId && !members.some((member) => member.id === Number(userId)))
-  const canSave = Boolean(options && (canMoveGroup || canAssignUser) && groupId !== null
+  const canSetOwner = canAssignUser && (options?.userAssignableGroupIds?.includes(Number(groupId)) ?? true)
+  const canSave = Boolean(options && (canMoveGroup || canSetOwner) && groupId
     && !saving && !unavailableGroup && !unavailableOwner)
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
     if (!canSave) return
+    await save({ groupId: Number(groupId), userId: userId ? Number(userId) : null })
+  }
+
+  async function save(assignment: { groupId: number; userId: number | null } | { claimForSelf: true }) {
     setSaving(true)
     setError(null)
     try {
@@ -53,8 +58,7 @@ export default function ShipmentAssignmentForm({
         method: 'POST',
         body: JSON.stringify({
           version: shipment.version,
-          groupId: groupId ? Number(groupId) : null,
-          userId: userId ? Number(userId) : null,
+          ...assignment,
         }),
       })
       onSaved(saved)
@@ -68,8 +72,9 @@ export default function ShipmentAssignmentForm({
   return (
     <form onSubmit={submit}>
       {error && <p className="notice error" role="alert"><AlertTriangle size={16} />{error}</p>}
-      {!options && !error && <div className="loading-panel compact" role="status">Loading Quality teams and members...</div>}
-      {options && (
+      {!options && !error && !shipment.canClaim && <div className="loading-panel compact" role="status">Loading Quality teams and members...</div>}
+      {shipment.canClaim && <button className="button ghost assignment-claim" type="button" disabled={saving} onClick={() => void save({ claimForSelf: true })}>Assign to Me</button>}
+      {options && (canMoveGroup || canAssignUser) && (
         <div className="assignment-fields">
           <label>
             <span>Responsible Team</span>
@@ -78,7 +83,6 @@ export default function ShipmentAssignmentForm({
               setUserId('')
             }}>
               <option value="choose" disabled>Choose a team</option>
-              <option value="">Unassigned – Manager Review</option>
               {unavailableGroup && <option value={groupId ?? ''} disabled>{shipment.assignedGroupName ?? 'Current team'} (unavailable)</option>}
               {groups.map((team) => <option value={team.id} key={team.id}>{team.name}</option>)}
             </select>
@@ -86,7 +90,7 @@ export default function ShipmentAssignmentForm({
           </label>
           <label>
             <span>Individual Owner</span>
-            <select disabled={!canAssignUser || !groupId || unavailableGroup || saving} value={userId} onChange={(event) => setUserId(event.target.value)}>
+            <select disabled={!canSetOwner || !groupId || unavailableGroup || saving} value={userId} onChange={(event) => setUserId(event.target.value)}>
               <option value="">{groupId ? 'Team Queue' : 'Choose a team first'}</option>
               {unavailableOwner && <option value={userId} disabled>{assignmentOwnerName(shipment.assignedDisplayName ?? 'Current owner')} (unavailable)</option>}
               {members.map((member) => <option value={member.id} key={member.id}>{assignmentOwnerName(member.displayName, member.accountName)}</option>)}
@@ -98,9 +102,9 @@ export default function ShipmentAssignmentForm({
       {onCancel ? (
         <footer>
           <button className="button ghost" type="button" onClick={onCancel}>Cancel</button>
-          <button className="button primary" disabled={!canSave} type="submit">{saving ? 'Saving...' : 'Save Assignment'}</button>
+          {(canMoveGroup || canAssignUser) && <button className="button primary" disabled={!canSave} type="submit">{saving ? 'Saving...' : 'Save Assignment'}</button>}
         </footer>
-      ) : options && (
+      ) : options && (canMoveGroup || canAssignUser) && (
         <button className="button primary dashboard-assignment-save" disabled={!canSave} type="submit">{saving ? 'Saving...' : 'Save Assignment'}</button>
       )}
     </form>

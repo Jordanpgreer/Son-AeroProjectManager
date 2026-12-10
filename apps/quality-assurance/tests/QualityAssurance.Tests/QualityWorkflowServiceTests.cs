@@ -179,10 +179,37 @@ public sealed class QualityWorkflowServiceTests
         "WIP", number, new DateOnly(2026, 9, 10), "PART-1", "PO-1", "Acme", "General", 1, 25, new DateOnly(2026, 9, 30), null, null, null, null);
 
     [Fact]
+    public async Task Published_team_queue_rule_runs_on_creation_and_manual_team_routing_but_keeps_explicit_owners()
+    {
+        await using var f = await Fixture.CreateAsync();
+        var graph = QualityWorkflowGraphEngineTests.Graph("shipment-team-queued");
+        graph = graph with { Nodes = graph.Nodes.Select(node => node.Type switch
+        {
+            "condition" => node with { Field = "assignedTeam", Operator = "Equals", Value = "10" },
+            "route" => node with { TargetGroupId = 10, AssignmentMode = "SpecificUser", TargetUserId = 1 },
+            _ => node
+        }).ToList() };
+        await f.PublishAsync(graph);
+
+        var queued = await f.Shipments.CreateAsync(CreateDto("SHIP-QUEUED") with { AssignedGroupId = 10 }, f.Admin, default);
+        var pending = await f.Shipments.CreateAsync(CreateDto("SHIP-PENDING"), f.Admin, default);
+        var otherTeam = await f.Shipments.CreateAsync(CreateDto("SHIP-OTHER-TEAM") with { AssignedGroupId = 20 }, f.Admin, default);
+        var named = await f.Shipments.CreateAsync(CreateDto("SHIP-NAMED") with { AssignedGroupId = 10, AssignedUserId = 99 }, f.Admin, default);
+        Assert.Equal(1, queued.AssignedUserId);
+        Assert.Null(pending.AssignedGroupId);
+        Assert.Equal(20, otherTeam.AssignedGroupId);
+        Assert.Null(otherTeam.AssignedUserId);
+        Assert.Equal(99, named.AssignedUserId);
+
+        var routed = await f.Shipments.AssignAsync(pending.Id, new(pending.Version, 10, null), f.Admin, default);
+        Assert.Equal(1, routed!.AssignedUserId);
+    }
+
+    [Fact]
     public async Task Least_loaded_routing_counts_open_work_and_uses_eligible_group_members()
     {
         await using var f = await Fixture.CreateAsync();
-        var busy = await f.Shipments.CreateAsync(CreateDto("BUSY-ADMIN"), f.Admin, default);
+        var busy = await f.Shipments.CreateAsync(CreateDto("BUSY-ADMIN") with { AssignedGroupId = 10, AssignedUserId = 99 }, f.Admin, default);
         Assert.Equal(99, busy.AssignedUserId);
         var graph = QualityWorkflowGraphEngineTests.Graph();
         graph = graph with { Nodes = graph.Nodes.Select(node => node.Type == "route"

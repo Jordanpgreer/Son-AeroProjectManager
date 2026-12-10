@@ -25,15 +25,18 @@ builder.Services.AddScoped<QualityLegacyAssignmentReconciler>();
 builder.Services.AddScoped<QualityShipmentService>();
 builder.Services.AddScoped<QualityShipmentCommentService>();
 builder.Services.AddOptions<PortalPushOptions>()
-    .Bind(builder.Configuration.GetSection(PortalPushOptions.SectionName))
-    .Validate(options => !options.Enabled
-        || (Uri.TryCreate(options.BaseUrl, UriKind.Absolute, out var portal)
-            && (portal.Scheme == Uri.UriSchemeHttps
-                || (builder.Environment.IsDevelopment() && portal.Scheme == Uri.UriSchemeHttp))
-            && !string.IsNullOrWhiteSpace(options.ProducerKey)),
-        "PortalPush requires an HTTPS BaseUrl and producer key when enabled (HTTP is allowed only in Development).")
-    .ValidateOnStart();
-builder.Services.AddHttpClient<IArdaPushNotificationPublisher, PortalPushNotificationPublisher>();
+    .Bind(builder.Configuration.GetSection(PortalPushOptions.SectionName));
+builder.Services.AddHttpClient<IArdaPushNotificationPublisher, PortalPushNotificationPublisher>(client =>
+    client.Timeout = TimeSpan.FromSeconds(5))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        // IIS can require Windows authentication before the producer-key endpoint is reached.
+        UseDefaultCredentials = OperatingSystem.IsWindows() && !builder.Environment.IsDevelopment(),
+        AllowAutoRedirect = false,
+        UseCookies = false,
+    });
+builder.Services.AddSingleton<QualityMentionDeliverySignal>();
+builder.Services.AddSingleton<IQualityMentionDeliverySignal>(services => services.GetRequiredService<QualityMentionDeliverySignal>());
 builder.Services.AddHostedService<QualityPortalPushBridgeWorker>();
 builder.Services.AddScoped<QualityShipmentImportService>();
 builder.Services.AddScoped<QualityShipmentGridExportService>();

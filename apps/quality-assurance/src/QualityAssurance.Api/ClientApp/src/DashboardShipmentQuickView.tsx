@@ -73,7 +73,7 @@ export default function DashboardShipmentQuickView({
 
           {canAssign && (
             <section className="detail-section dashboard-assignment-editor">
-              <div className="section-heading"><div><span className="eyebrow">Manager Action</span><h3>Assign This Work</h3></div></div>
+              <div className="section-heading"><div><span className="eyebrow">Queue Routing</span><h3>Assign This Work</h3></div></div>
               <ShipmentAssignmentForm
                 key={`${shipment.id}:${shipment.assignedGroupId}:${shipment.assignedUserId}`}
                 shipment={shipment}
@@ -84,6 +84,7 @@ export default function DashboardShipmentQuickView({
 
           {hasShipmentDetails && <section className="detail-section"><h3>Shipment Details</h3><dl>
             {visible('shipDate') && <div><dt>Ship By</dt><dd>{formatDate(shipment.shipDate)}</dd></div>}
+            {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatDate(shipment.shippedAt)}</dd></div>}
             {visible('qaArrivalDate') && <div><dt>Shipment Arrival</dt><dd>{formatDate(shipment.qaArrivalDate)}</dd></div>}
             {visible('dollarValue') && <div><dt>Dollar Value</dt><dd>{formatCurrency(shipment.dollarValue)}</dd></div>}
             {visible('lastWorkedAt') && <div><dt>Last Worked</dt><dd>{formatDateTime(shipment.lastWorkedAt)}</dd></div>}

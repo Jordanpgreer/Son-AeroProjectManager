@@ -6,7 +6,7 @@ public static class QualityWorkflowGraphEngine
 {
     public const string Module = "quality-assurance";
     public static readonly string[] Triggers =
-    ["shipment-created", "shipment-updated", "assignment-changed", "qa-completed", "shipment-shipped", "shipment-imported"];
+    ["shipment-created", "shipment-updated", "assignment-changed", "shipment-team-queued", "qa-completed", "shipment-shipped", "shipment-imported"];
 
     public static void EnsureBounded(QualityWorkflowGraph graph)
     {
@@ -68,8 +68,10 @@ public static class QualityWorkflowGraphEngine
                         Issue(node.Id, "Select valid access groups for this trigger.");
                     break;
                 case "condition":
-                    if (node.Field is not ("customer" or "taskType" or "status" or "holdReason"))
-                        Issue(node.Id, "Select Customer, Task type, Status, or Hold reason.");
+                    if (node.Field is not ("customer" or "taskType" or "status" or "holdReason" or "assignedTeam"))
+                        Issue(node.Id, "Select Customer, Task type, Status, Hold reason, or Responsible team.");
+                    if (node.Field == "assignedTeam" && (node.Operator != "Equals" || !int.TryParse(node.Value, out var teamId) || teamId <= 0))
+                        Issue(node.Id, "Select a Quality team to match.");
                     if (node.Operator is not ("Equals" or "Contains" or "StartsWith" or "IsEmpty"))
                         Issue(node.Id, "Select a supported condition operator.");
                     if (node.Operator != "IsEmpty" && string.IsNullOrWhiteSpace(node.Value))
@@ -146,6 +148,8 @@ public static class QualityWorkflowGraphEngine
 
     private static bool Matches(QualityWorkflowNode node, QualityWorkflowContext context)
     {
+        if (node.Field == "assignedTeam")
+            return int.TryParse(node.Value, out var teamId) && context.AssignedGroupId == teamId;
         var source = (node.Field switch
         {
             "customer" => context.Customer, "taskType" => context.TaskType,

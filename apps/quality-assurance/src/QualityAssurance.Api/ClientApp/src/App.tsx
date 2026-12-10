@@ -16,6 +16,7 @@ import type { AppTheme } from './theme'
 import type { QualityAssuranceUser } from './types'
 import { canViewQualityPage, firstAccessibleQualityPage, routeFromHash } from './qualityNavigation'
 import ArdaGlobalNavigation from './ArdaGlobalNavigation'
+import QualityNotificationCenter from './QualityNotificationCenter'
 
 function defaultHubUrl() {
   const hostname = window.location.hostname.toLowerCase()
@@ -197,7 +198,13 @@ export default function App() {
           </div>
           <div className="topbar-actions">
             <a className="topbar-brand-link" href={hubUrl} target="_top" aria-label="Return to Arda applications" title="Return to Arda applications"><img className="topbar-brand-mark-standard" src="/brand/arda-mark.png" alt="" /><img className="topbar-brand-mark-reversed" src="/brand/arda-mark-reversed.png" alt="" /></a>
-            <div className="topbar-identity"><ThemeSwitch theme={theme} onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} /><div className="user-chip topbar-user-chip" title={`${user.displayName}\n${user.groups.join(', ')}`}><span className="user-copy"><strong>{user.displayName}</strong></span><span className="avatar">{initials(user.displayName)}</span></div></div>
+            <div className="topbar-identity">
+              {!user.isPreview && canViewQualityPage(userPermissions, 'shipping-status')
+                && userPermissions.includes('quality-assurance.fields.comments.view')
+                && <QualityNotificationCenter key={user.accountName} onOpenShipment={(id, shipped) => openShippingShipment(id, shipped, true)} />}
+              <ThemeSwitch theme={theme} onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
+              <div className="user-chip topbar-user-chip" title={`${user.displayName}\n${user.groups.join(', ')}`}><span className="user-copy"><strong>{user.displayName}</strong></span><span className="avatar">{initials(user.displayName)}</span></div>
+            </div>
           </div>
         </header>
         <div className="main-scroll">{activeRoute === 'dashboard' ? <Dashboard user={user} reloadKey={reloadKey} onOpenShipment={canViewQualityPage(userPermissions, 'shipping-status') ? (shipment) => openShippingShipment(shipment.id, shipment.isShipped) : undefined} /> : <ShippingStatus user={user} reloadKey={reloadKey} />}</div>

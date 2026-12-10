@@ -42,6 +42,10 @@ type CanvasNode = Node<{
 function describeNode(node: WorkflowNode, options: QualityAssignmentOptions) {
   if (node.type === 'trigger') return TRIGGERS.find(([key]) => key === node.trigger)?.[2] ?? 'Choose the QA action that starts this path'
   if (node.type === 'condition') {
+    if (node.field === 'assignedTeam') {
+      const team = options.groups.find(group => group.id === Number(node.value))
+      return team ? `Responsible team is ${team.name}` : 'Choose a responsible team to match'
+    }
     const field = FIELDS.find(([key]) => key === node.field)?.[1] ?? 'A field'
     const operator = OPERATORS.find(([key]) => key === node.operator)?.[1] ?? 'matches'
     return `${field} ${operator}${node.operator === 'IsEmpty' ? '' : ` ${node.value?.trim() ? `“${node.value}”` : '…'}`}`

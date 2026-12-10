@@ -42,7 +42,8 @@ public sealed record QualityShipmentDto(
     string? ExternalSyncProvider,
     string? ExternalSyncError,
     DateTimeOffset? ExternalSyncedAt,
-    double? CompletionDays);
+    double? CompletionDays,
+    bool CanClaim = false);
 
 public sealed record QualityShipmentPartDto(
     int Id,
@@ -98,7 +99,9 @@ public sealed record QualityShipmentCreateDto(
     string? Comments,
     IReadOnlyList<QualityShipmentPartInputDto>? Parts = null,
     string? ShipperNumber = null,
-    Guid? CreationRequestId = null);
+    Guid? CreationRequestId = null,
+    int? AssignedGroupId = null,
+    int? AssignedUserId = null);
 
 public sealed record QualityShipmentPatchDto(
     long Version,
@@ -107,7 +110,8 @@ public sealed record QualityShipmentPatchDto(
 public sealed record QualityShipmentAssignmentDto(
     long Version,
     int? GroupId,
-    int? UserId);
+    int? UserId,
+    bool ClaimForSelf = false);
 
 public sealed record QualityShipmentVersionDto(long Version);
 
@@ -187,7 +191,10 @@ public sealed record QualityAssignmentOptionsDto(
     bool CanViewAssignments = true,
     bool CanAssignGroup = true,
     bool CanAssignUser = true,
-    IReadOnlyList<int>? AssignableGroupIds = null);
+    IReadOnlyList<int>? AssignableGroupIds = null,
+    IReadOnlyList<int>? CreationGroupIds = null,
+    IReadOnlyList<int>? UserAssignableGroupIds = null,
+    int? CurrentUserId = null);
 
 public sealed record QualityAssignmentRuleDto(
     int Id,

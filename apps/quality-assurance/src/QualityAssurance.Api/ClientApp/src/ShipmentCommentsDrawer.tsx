@@ -230,7 +230,7 @@ export default function ShipmentCommentsDrawer({
                 rows={3}
               />
               <div className="quality-chat-composer-meta">
-                <span><AtSign size={13} /> Tag people with @</span>
+                <span><AtSign size={13} /> Type @ and select a person to notify them</span>
                 <span>{draft.length}/2000</span>
               </div>
             </div>

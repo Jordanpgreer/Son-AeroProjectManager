@@ -24,6 +24,16 @@ function branchGraph(): WorkflowGraph {
 }
 
 describe('Quality workflow connections', () => {
+  it('supports rules scoped to the team entering the queue', () => {
+    const graph = branchGraph()
+    graph.nodes[0].trigger = 'shipment-team-queued'
+    Object.assign(graph.nodes[1], { field: 'assignedTeam', operator: 'Equals', value: '7' })
+    expect(validateGraph(graph)).toEqual([])
+    graph.nodes[1].value = ''
+    expect(validateGraph(graph)).toContainEqual(expect.objectContaining({
+      nodeId: 'customer-check', message: 'Choose a Quality team to match.',
+    }))
+  })
   it('replaces the null branch returned by the server without duplicating action outputs', () => {
     const graph = branchGraph()
     graph.edges[0].branch = null

@@ -44,9 +44,11 @@ export function WorkflowInspector({ graph, node, options, issues, onChange, onCl
         </details>
       </>}
       {node.type === 'condition' && <>
-        <label><span>Check this field</span><select value={node.field ?? 'customer'} onChange={event => update({ field: event.target.value })}>{FIELDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label><span>Comparison</span><select value={node.operator ?? 'Equals'} onChange={event => update({ operator: event.target.value })}>{OPERATORS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        {node.operator !== 'IsEmpty' && <label><span>Value to match</span><input maxLength={240} value={node.value ?? ''} onChange={event => update({ value: event.target.value })} placeholder="Enter a value" /></label>}
+        <label><span>Check this field</span><select value={node.field ?? 'customer'} onChange={event => update({ field: event.target.value, operator: 'Equals', value: '' })}>{FIELDS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        {node.field === 'assignedTeam' ? <label><span>Team to match</span><select value={node.value ?? ''} onChange={event => update({ value: event.target.value, operator: 'Equals' })}><option value="">Choose a Quality team</option>{options.groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}</select></label> : <>
+          <label><span>Comparison</span><select value={node.operator ?? 'Equals'} onChange={event => update({ operator: event.target.value })}>{OPERATORS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+          {node.operator !== 'IsEmpty' && <label><span>Value to match</span><input maxLength={240} value={node.value ?? ''} onChange={event => update({ value: event.target.value })} placeholder="Enter a value" /></label>}
+        </>}
         <p className="workflow-help">Text comparisons ignore capitalization. Work follows exactly one branch.</p>
       </>}
       {node.type === 'route' && <>

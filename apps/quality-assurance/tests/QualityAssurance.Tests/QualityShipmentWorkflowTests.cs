@@ -64,7 +64,8 @@ public sealed class QualityShipmentWorkflowTests
         await using var fixture = await WorkflowFixture.CreateAsync();
         var created = await fixture.Shipments.CreateAsync(new QualityShipmentCreateDto(
             "WIP", "SHIP-100", new DateOnly(2026, 8, 1), "PN-100", "PO-10", "Customer A",
-            "Source Inspection", 5, 1250, new DateOnly(2026, 8, 15), null, null, "Review package", "Initial note"),
+            "Source Inspection", 5, 1250, new DateOnly(2026, 8, 15), null, null, "Review package", "Initial note",
+            AssignedGroupId: 10, AssignedUserId: fixture.Admin.UserId),
             fixture.Admin,
             CancellationToken.None);
 
@@ -81,7 +82,15 @@ public sealed class QualityShipmentWorkflowTests
         var audit = await fixture.Shipments.AuditAsync(created.Id, fixture.Admin, CancellationToken.None);
 
         Assert.Empty(open.Items);
-        Assert.Single(past.Items);
+        Assert.NotNull(Assert.Single(past.Items).ShippedAt);
+        var team = await fixture.Shipments.DashboardAsync(fixture.Admin, "team", 1, 12, 10, null, default);
+        var person = await fixture.Shipments.DashboardAsync(fixture.Admin, "person", 1, 12, null, fixture.Admin.UserId, default);
+        var completed = await fixture.Shipments.DashboardAsync(fixture.Admin, "completed", 1, 12, null, null, default);
+        Assert.Empty(team.Queue);
+        Assert.Empty(person.Queue);
+        Assert.Equal(shipped.ShippedAt, Assert.Single(completed.CompletedShipments).ShippedAt);
+        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Shipments.AssignAsync(
+            created.Id, new(shipped.Version, 10, 2), fixture.Admin, default));
         Assert.Contains(audit!, entry => entry.EventType == "Shipped");
     }
 
@@ -391,23 +400,68 @@ public sealed class QualityShipmentWorkflowTests
     }
 
     [Fact]
-    public async Task CreatingWorkUsesTeamMembershipRatherThanLegacyEligibilityPermission()
+    public async Task CreatorCanExplicitlyAssignToSelfWithoutAnAssignmentPermission()
     {
         await using var fixture = await WorkflowFixture.CreateAsync();
-        var permissions = fixture.Admin.Permissions
-            .Where(permission => permission != QualityAssurancePermissions.AssignmentEligible)
-            .ToList();
-        var creator = fixture.Admin with { Permissions = permissions };
+        var creator = new QualityAssuranceAccessProfile(1, "TEST\\one", "Person One", ApplicationRoles.Editor,
+            [QualityAssurancePermissions.ShipmentsView, QualityAssurancePermissions.ShipmentCreate,
+             QualityAssurancePermissions.AssignmentView], []);
+        var options = await fixture.Teams.GetAssignmentOptionsAsync(creator, default);
+        Assert.Equal([10], options.CreationGroupIds);
+        Assert.Empty(options.UserAssignableGroupIds!);
 
         var created = await fixture.Shipments.CreateAsync(new QualityShipmentCreateDto(
             "WIP", "SHIP-INELIGIBLE-CREATOR", new DateOnly(2026, 9, 1), "PN-CREATOR", "PO-CREATOR", "Customer",
-            "General", 1, null, new DateOnly(2026, 9, 10), null, null, null, null),
+            "General", 1, null, new DateOnly(2026, 9, 10), null, null, null, null,
+            AssignedGroupId: 10, AssignedUserId: creator.UserId),
             creator,
             default);
 
         Assert.Equal(10, created.AssignedGroupId);
-        Assert.Equal(99, created.AssignedUserId);
-        Assert.Equal("Quality Admin", created.AssignedDisplayName);
+        Assert.Equal(1, created.AssignedUserId);
+        Assert.Equal("Person One", created.AssignedDisplayName);
+    }
+
+    [Fact]
+    public async Task UnmatchedCreationGoesToManagerReviewAndLeavesItWhenShipped()
+    {
+        await using var fixture = await WorkflowFixture.CreateAsync();
+        var created = await fixture.Shipments.CreateAsync(new(
+            "WIP", "SHIP-REVIEW", new DateOnly(2026, 9, 1), "PN", "PO", "Customer", "General",
+            1, null, new DateOnly(2026, 9, 10), null, null, null, null), fixture.Admin, default);
+        Assert.Null(created.AssignedGroupId);
+        Assert.Null(created.AssignedUserId);
+        Assert.Equal(created.Id, Assert.Single((await fixture.Shipments.DashboardAsync(
+            fixture.Admin, "unassigned", 1, 12, null, null, default)).Queue).Id);
+        await fixture.Shipments.MarkShippedAsync(created.Id, created.Version, fixture.Admin, default);
+        Assert.Empty((await fixture.Shipments.DashboardAsync(
+            fixture.Admin, "unassigned", 1, 12, null, null, default)).Queue);
+    }
+
+    [Fact]
+    public async Task TeamMemberCanClaimOnlyUnownedWorkFromTheirActiveTeam()
+    {
+        await using var fixture = await WorkflowFixture.CreateAsync();
+        var created = await fixture.Shipments.CreateAsync(new(
+            "WIP", "SHIP-TEAM-CLAIM", new DateOnly(2026, 9, 1), "PN", "PO", "Customer", "General",
+            1, null, new DateOnly(2026, 9, 10), null, null, null, null, AssignedGroupId: 10),
+            fixture.Admin, default);
+        var member = new QualityAssuranceAccessProfile(1, "TEST\\one", "Person One", ApplicationRoles.Viewer,
+            [QualityAssurancePermissions.ShipmentsView, QualityAssurancePermissions.AssignmentView], []);
+        var teammate = member with { UserId = 2, AccountName = "TEST\\two", DisplayName = "Person Two" };
+        var outsider = member with { UserId = 40 };
+        Assert.True(Assert.Single((await fixture.Shipments.DashboardAsync(member, default)).Queue).CanClaim);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Shipments.AssignAsync(
+            created.Id, new(created.Version, null, null, ClaimForSelf: true), outsider, default));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Shipments.AssignAsync(
+            created.Id, new(created.Version, 10, 2), member, default));
+        var claimed = await fixture.Shipments.AssignAsync(
+            created.Id, new(created.Version, null, null, ClaimForSelf: true), member, default);
+        Assert.Equal(10, claimed!.AssignedGroupId);
+        Assert.False(claimed.CanClaim);
+        Assert.Equal(1, (await fixture.Db.Shipments.SingleAsync()).AssignedUserId);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Shipments.AssignAsync(
+            created.Id, new(claimed.Version, null, null, ClaimForSelf: true), teammate, default));
     }
 
     [Fact]
@@ -962,7 +1016,7 @@ public sealed class QualityShipmentWorkflowTests
     }
 
     [Fact]
-    public async Task ExplicitlySavingUnassignedClearsLegacyPromotionMarkerEvenWhenIdsAreUnchanged()
+    public async Task ExistingShipmentCannotBeSavedWithoutAResponsibleTeam()
     {
         await using var fixture = await WorkflowFixture.CreateAsync();
         var shipment = new QualityShipment
@@ -982,29 +1036,20 @@ public sealed class QualityShipmentWorkflowTests
         fixture.Db.Shipments.Add(shipment);
         await fixture.Db.SaveChangesAsync();
 
-        var saved = await fixture.Shipments.AssignAsync(
+        await Assert.ThrowsAsync<ArgumentException>(() => fixture.Shipments.AssignAsync(
             shipment.Id,
             new QualityShipmentAssignmentDto(shipment.Version, null, null),
             fixture.Admin,
-            default);
-
-        Assert.NotNull(saved);
-        Assert.Equal(2, saved.Version);
-        Assert.Null(shipment.LegacyAssigneeTag);
+            default));
+        Assert.Equal(1, shipment.Version);
+        Assert.Equal("Quality", shipment.LegacyAssigneeTag);
         Assert.Null(shipment.AssignedGroupId);
         Assert.Null(shipment.AssignedUserId);
-        Assert.Contains(shipment.AuditEntries, entry =>
-            entry.EventType == "Assigned"
-            && entry.OldValue == "Legacy tag: Quality"
-            && entry.NewValue == "Unassigned");
-
-        await fixture.Shipments.DashboardAsync(fixture.Admin, default);
-        Assert.Null(shipment.AssignedUserId);
-        Assert.DoesNotContain(shipment.AuditEntries, entry => entry.EventType == "LegacyAssignmentPromoted");
+        Assert.Empty(shipment.AuditEntries);
     }
 
     [Fact]
-    public async Task AssignmentViewerCannotConfirmLegacyTagButAssignmentEditorCan()
+    public async Task AssignmentViewerCannotRouteLegacyWorkButAssignmentEditorCan()
     {
         await using var fixture = await WorkflowFixture.CreateAsync();
         var shipment = new QualityShipment
@@ -1039,7 +1084,7 @@ public sealed class QualityShipmentWorkflowTests
 
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => fixture.Shipments.AssignAsync(
             shipment.Id,
-            new QualityShipmentAssignmentDto(shipment.Version, null, null),
+            new QualityShipmentAssignmentDto(shipment.Version, 10, null),
             viewer,
             default));
 
@@ -1059,7 +1104,7 @@ public sealed class QualityShipmentWorkflowTests
         };
         var saved = await fixture.Shipments.AssignAsync(
             shipment.Id,
-            new QualityShipmentAssignmentDto(shipment.Version, null, null),
+            new QualityShipmentAssignmentDto(shipment.Version, 10, null),
             editor,
             default);
 
@@ -1070,7 +1115,7 @@ public sealed class QualityShipmentWorkflowTests
             entry.EventType == "Assigned"
             && entry.AccountName == editor.AccountName
             && entry.OldValue == "Legacy tag: Quality"
-            && entry.NewValue == "Unassigned");
+            && entry.NewValue == "Quality");
     }
 
     [Fact]

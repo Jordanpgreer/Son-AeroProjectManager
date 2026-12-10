@@ -169,20 +169,22 @@ public sealed class QualityTeamService(
             || access.HasPermission(QualityAssurancePermissions.AssignmentGroup)
             || access.HasPermission(QualityAssurancePermissions.AssignmentUser);
         var canViewAssignments = canViewAllAssignments || context.ManagedTeamIds.Count > 0;
+        var canCreate = access.HasPermission(QualityAssurancePermissions.ShipmentCreate);
         var visibleTeamIds = canViewAllAssignments
             ? options.Groups.Select(team => team.Id).ToHashSet()
-            : context.ManagedTeamIds;
+            : canCreate ? context.TeamIds : context.ManagedTeamIds;
         var assignableTeamIds = access.HasPermission(QualityAssurancePermissions.AssignmentGroup)
             || access.HasPermission(QualityAssurancePermissions.AssignmentUser)
                 ? options.Groups.Select(team => team.Id).ToHashSet()
                 : context.ManagedTeamIds;
         var groups = options.Groups.Where(team => visibleTeamIds.Contains(team.Id)).ToList();
         var users = options.Users
-            .Where(user => user.GroupIds.Any(visibleTeamIds.Contains))
             .Select(user => user with
             {
-                GroupIds = user.GroupIds.Where(visibleTeamIds.Contains).ToList()
+                GroupIds = user.GroupIds.Where(id => visibleTeamIds.Contains(id)
+                    && (canViewAllAssignments || context.IsManager(id) || user.Id == access.UserId)).ToList()
             })
+            .Where(user => user.GroupIds.Count > 0)
             .ToList();
         return new QualityAssignmentOptionsDto(
             groups,
@@ -190,7 +192,14 @@ public sealed class QualityTeamService(
             CanViewAssignments: canViewAssignments,
             CanAssignGroup: canAssignGroup,
             CanAssignUser: canAssignUser,
-            AssignableGroupIds: assignableTeamIds.OrderBy(id => id).ToList());
+            AssignableGroupIds: assignableTeamIds.OrderBy(id => id).ToList(),
+            CreationGroupIds: canCreate ? groups.Where(team =>
+                access.HasPermission(QualityAssurancePermissions.AssignmentGroup) || context.IsMember(team.Id))
+                .Select(team => team.Id).ToList() : [],
+            UserAssignableGroupIds: groups.Where(team =>
+                access.HasPermission(QualityAssurancePermissions.AssignmentUser) || context.IsManager(team.Id))
+                .Select(team => team.Id).ToList(),
+            CurrentUserId: access.UserId);
     }
 
     public async Task<(IReadOnlyList<QualityDirectoryGroup> Teams, IReadOnlyList<QualityDirectoryUser> Users)>

@@ -58,10 +58,13 @@ public static class QualityCommentEndpoints
             HttpContext context,
             QualityShipmentCommentService comments,
             CancellationToken cancellationToken) =>
-            Results.Ok(await comments.NotificationsAsync(
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            return Results.Ok(await comments.NotificationsAsync(
                 unreadOnly == true,
                 Access(context),
-                cancellationToken)))
+                cancellationToken));
+        })
             .RequireAuthorization(QualityAssurancePermissions.ShipmentsView)
             .RequireAuthorization(QualityAssurancePermissions.CommentsView);
 

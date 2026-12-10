@@ -59,6 +59,7 @@ export interface Shipment {
   assignedGroupId: number | null
   assignedGroupName: string | null
   assignedUserId: number | null
+  canClaim?: boolean
   assignedDisplayName: string | null
   isShipped: boolean
   dueState: 'Past due' | 'Due today' | 'Due soon' | 'On track' | 'No date' | 'Shipped' | 'Hidden'
@@ -182,6 +183,9 @@ export interface AssignmentOptions {
   canAssignGroup?: boolean
   canAssignUser?: boolean
   assignableGroupIds?: number[] | null
+  creationGroupIds?: number[] | null
+  userAssignableGroupIds?: number[] | null
+  currentUserId?: number | null
 }
 
 export interface AuditEntry {

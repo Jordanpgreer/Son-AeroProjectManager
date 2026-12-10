@@ -12,7 +12,7 @@ public sealed partial class QualityShipmentCommentService(
     QualityAssuranceDbContext db,
     IQualityAssuranceAccessStore accessStore,
     QualityTeamService teams,
-    IArdaPushNotificationPublisher? pushPublisher = null)
+    IQualityMentionDeliverySignal? delivery = null)
 {
     public async Task<IReadOnlyList<QualityShipmentCommentDto>?> ListAsync(
         int shipmentId,
@@ -82,7 +82,7 @@ public sealed partial class QualityShipmentCommentService(
         shipment.Version++;
         await db.SaveChangesAsync(cancellationToken);
 
-        var createdNotifications = new List<QualityMentionNotification>();
+        var hasNotifications = false;
         var mentionHandles = ExtractHandles(body);
         if (mentionHandles.Count > 0)
         {
@@ -113,26 +113,13 @@ public sealed partial class QualityShipmentCommentService(
                     CreatedAt = now
                 };
                 db.MentionNotifications.Add(notification);
-                createdNotifications.Add(notification);
+                hasNotifications = true;
             }
             await db.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
-        if (pushPublisher is not null)
-        {
-            foreach (var notification in createdNotifications)
-            {
-                if (await pushPublisher.PublishAsync(
-                    QualityPortalPushBridgeWorker.Request(notification, shipment.IsShipped),
-                    cancellationToken))
-                {
-                    notification.PortalPushPublishedAt = DateTimeOffset.UtcNow;
-                }
-            }
-            if (createdNotifications.Any(notification => notification.PortalPushPublishedAt is not null))
-                await db.SaveChangesAsync(cancellationToken);
-        }
+        if (hasNotifications) delivery?.Wake();
         return ToDto(comment);
     }
 
@@ -181,7 +168,8 @@ public sealed partial class QualityShipmentCommentService(
         return await query
             // IDs are assigned in creation order and remain sortable on both
             // SQLite and SQL Server; SQLite cannot order DateTimeOffset values.
-            .OrderByDescending(notification => notification.Id)
+            .OrderBy(notification => notification.ReadAt != null)
+            .ThenByDescending(notification => notification.Id)
             .Take(50)
             .Select(notification => new QualityMentionNotificationDto(
                 notification.Id,
@@ -235,6 +223,15 @@ public sealed partial class QualityShipmentCommentService(
         var now = DateTimeOffset.UtcNow;
         foreach (var notification in unread) notification.ReadAt = now;
         await db.SaveChangesAsync(cancellationToken);
+    }
+
+    internal async Task<bool> CanDeliverAsync(
+        QualityMentionNotification notification, QualityShipment shipment, CancellationToken cancellationToken)
+    {
+        var recipient = await accessStore.FindAccessAsync(notification.RecipientAccountName, cancellationToken);
+        return recipient is not null && recipient.UserId == notification.RecipientUserId
+            && recipient.HasPermission(QualityAssurancePermissions.CommentsView)
+            && HasRecordAccess(shipment, recipient, await teams.GetContextAsync(recipient.UserId, cancellationToken));
     }
 
     public static string MentionHandle(string accountName)
@@ -365,7 +362,7 @@ public sealed partial class QualityShipmentCommentService(
     private static HashSet<string> ExtractHandles(string content) =>
         MentionRegex()
             .Matches(content)
-            .Select(match => match.Groups["handle"].Value)
+            .Select(match => match.Groups["handle"].Value.TrimEnd('.'))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     private static string Preview(string content)
@@ -395,7 +392,7 @@ public sealed partial class QualityShipmentCommentService(
         comment.CreatedAt,
         comment.IsLegacyImport);
 
-    [GeneratedRegex(@"(?<![A-Za-z0-9._-])@(?<handle>[A-Za-z0-9][A-Za-z0-9._-]*)", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"(?<![A-Za-z0-9._@-])@(?<handle>(?>[A-Za-z0-9][A-Za-z0-9._-]*))(?!@)", RegexOptions.CultureInvariant)]
     private static partial Regex MentionRegex();
 
     [GeneratedRegex(@"\s+", RegexOptions.CultureInvariant)]

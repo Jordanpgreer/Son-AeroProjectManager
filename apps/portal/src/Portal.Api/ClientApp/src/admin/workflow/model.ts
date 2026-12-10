@@ -4,11 +4,12 @@ export const TRIGGERS = [
   ['shipment-created', 'Create shipment', 'When a new shipment is created'],
   ['shipment-updated', 'Update shipment', 'When shipment details are saved'],
   ['assignment-changed', 'Change assignment', 'When a person or team is assigned'],
+  ['shipment-team-queued', 'Shipment enters team queue', 'When creating or assigning a shipment leaves it in a team queue without an owner'],
   ['qa-completed', 'Complete QA', 'When QA is complete and the shipment is ready to ship'],
   ['shipment-shipped', 'Mark shipped', 'When a shipment moves to past shipments'],
   ['shipment-imported', 'Import shipment', 'When a shipment is imported from a workbook'],
 ] as const
-export const FIELDS = [['customer', 'Customer'], ['taskType', 'Task type'], ['status', 'Status'], ['holdReason', 'Hold reason']] as const
+export const FIELDS = [['customer', 'Customer'], ['taskType', 'Task type'], ['status', 'Status'], ['holdReason', 'Hold reason'], ['assignedTeam', 'Responsible team']] as const
 export const OPERATORS = [['Equals', 'is exactly'], ['Contains', 'contains'], ['StartsWith', 'starts with'], ['IsEmpty', 'is empty']] as const
 export const MODES = [['GroupOnly', 'Team queue'], ['SpecificUser', 'Specific person'], ['LeastLoaded', 'Least-loaded team member']] as const
 export const nodeName = (node: WorkflowNode) => node.label.trim() || `Untitled ${node.type}`
@@ -99,6 +100,7 @@ export function validateGraph(graph: WorkflowGraph): WorkflowIssue[] {
       if (outgoing.length !== 1) issue('Connect this action to one next step.', node.id)
     }
     if (node.type === 'condition') {
+      if (node.field === 'assignedTeam' && (node.operator !== 'Equals' || !/^[1-9]\d*$/.test(node.value ?? ''))) issue('Choose a Quality team to match.', node.id)
       if (!FIELDS.some(([key]) => key === node.field) || !OPERATORS.some(([key]) => key === node.operator)) issue('Choose a field and comparison.', node.id)
       if (node.operator !== 'IsEmpty' && !node.value?.trim()) issue('Enter a value for this condition.', node.id)
       if (outgoing.filter(edge => edge.branch === 'yes').length !== 1 || outgoing.filter(edge => edge.branch === 'no').length !== 1) issue('Connect both the Yes and No paths.', node.id)

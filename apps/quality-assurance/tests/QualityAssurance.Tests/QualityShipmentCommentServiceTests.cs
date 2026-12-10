@@ -1,7 +1,13 @@
+using System.Net;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Microsoft.Extensions.FileProviders;
 using QualityAssurance.Api.Auth;
 using QualityAssurance.Api.Data;
 using QualityAssurance.Api.Dtos;
@@ -81,7 +87,7 @@ public sealed class QualityShipmentCommentServiceTests
 
         await fixture.Service.PostAsync(
             shipment.Id,
-            new QualityShipmentCommentCreateDto("@two please review. Repeating @two should not duplicate it. @nobody is ignored."),
+            new QualityShipmentCommentCreateDto("Please review, @two. Repeating (@TWO) should not duplicate it. @nobody is ignored."),
             fixture.Admin,
             default);
 
@@ -101,36 +107,32 @@ public sealed class QualityShipmentCommentServiceTests
         Assert.Single(await fixture.Db.MentionNotifications.AsNoTracking().ToListAsync());
     }
 
-    [Fact]
-    public async Task Mention_is_forwarded_to_the_Portal_push_broker_after_it_is_persisted()
+    [Theory]
+    [InlineData("Please review, @two.", true)]
+    [InlineData("Please review (@TWO).", true)]
+    [InlineData("Not a mention: contact@two.com or @two-unknown.", false)]
+    [InlineData("Not a mention: user@two or @@two.", false)]
+    [InlineData("No access to the shipment: @three.", false)]
+    public async Task Mention_tokens_handle_sentence_punctuation_without_notifying_partial_matches(
+        string body, bool shouldNotify)
     {
-        var push = new RecordingPushPublisher();
-        await using var fixture = await CommentFixture.CreateAsync(push);
+        await using var fixture = await CommentFixture.CreateAsync();
         var shipment = await fixture.AddShipmentAsync();
-
-        await fixture.Service.PostAsync(
-            shipment.Id,
-            new QualityShipmentCommentCreateDto("@two please review this shipment."),
-            fixture.Admin,
-            default);
-
-        var notification = Assert.Single(push.Notifications);
-        Assert.Matches("^quality-mention-[1-9][0-9]*$", notification.SourceNotificationKey);
-        Assert.Equal("TEST\\two", notification.RecipientAccountName);
-        Assert.Equal("Quality Admin mentioned you in Quality", notification.Title);
-        Assert.Equal("@two please review this shipment.", notification.Body);
-        Assert.Equal(
-            $"/#/shipping-status?shipment={shipment.Id}&comments=1&notification={await fixture.Db.MentionNotifications.Select(value => value.Id).SingleAsync()}&status=open",
-            notification.TargetPath);
-        Assert.NotNull((await fixture.Db.MentionNotifications.SingleAsync()).PortalPushPublishedAt);
+        await fixture.Service.PostAsync(shipment.Id, new(body), fixture.Admin);
+        Assert.Equal(shouldNotify, await fixture.Db.MentionNotifications.AnyAsync());
     }
 
     [Fact]
-    public async Task Mention_remains_pending_when_the_Portal_push_broker_is_unavailable()
+    public async Task Mention_signals_Delivery_only_after_the_comment_and_notification_commit()
     {
-        var push = new RecordingPushPublisher(accepted: false);
-        await using var fixture = await CommentFixture.CreateAsync(push);
+        var signal = new RecordingSignal();
+        await using var fixture = await CommentFixture.CreateAsync(signal);
         var shipment = await fixture.AddShipmentAsync();
+        signal.OnWake = () =>
+        {
+            Assert.Null(fixture.Db.Database.CurrentTransaction);
+            Assert.Single(fixture.Db.MentionNotifications.AsNoTracking());
+        };
 
         await fixture.Service.PostAsync(
             shipment.Id,
@@ -138,8 +140,94 @@ public sealed class QualityShipmentCommentServiceTests
             fixture.Admin,
             default);
 
-        Assert.Single(push.Notifications);
+        Assert.Equal(1, signal.Count);
         Assert.Null((await fixture.Db.MentionNotifications.SingleAsync()).PortalPushPublishedAt);
+    }
+
+    [Fact]
+    public async Task Worker_retries_unavailable_Portal_and_can_publish_later_rows_without_duplicates()
+    {
+        await using var fixture = await CommentFixture.CreateAsync();
+        var shipment = await fixture.AddShipmentAsync();
+        await fixture.Service.PostAsync(shipment.Id, new("First for @two."), fixture.Admin);
+        await fixture.Service.PostAsync(shipment.Id, new("Second for @two."), fixture.Admin);
+
+        var push = new RecordingPushPublisher(request => request.Body!.StartsWith("Second", StringComparison.Ordinal));
+        await using var services = fixture.CreateDeliveryServices(push);
+        using var signal = new QualityMentionDeliverySignal();
+        using var worker = CreateWorker(services, signal);
+        Assert.Equal(1, await worker.PublishPendingAsync());
+        Assert.Equal(2, push.Notifications.Count);
+        Assert.Equal("TEST\\two", push.Notifications[0].RecipientAccountName);
+        Assert.Equal("Quality Admin mentioned you in Quality", push.Notifications[0].Title);
+        var pending = await fixture.Db.MentionNotifications.AsNoTracking().SingleAsync(notification => notification.PortalPushPublishedAt == null);
+        Assert.Equal($"/#/shipping-status?shipment={shipment.Id}&comments=1&notification={pending.Id}&status=open", push.Notifications[0].TargetPath);
+        var recipient = fixture.Access(2, "TEST\\two", "Person Two", canEdit: false, teamAccess: true);
+        Assert.Equal(2, (await fixture.Service.NotificationsAsync(true, recipient)).Count);
+
+        push.Accept = _ => true;
+        // A fresh worker discovers pending rows even if the in-memory wakeup was lost.
+        using var restarted = CreateWorker(services, signal);
+        Assert.Equal(1, await restarted.PublishPendingAsync());
+        Assert.Equal(0, await restarted.PublishPendingAsync());
+        Assert.Equal(push.Notifications[0].SourceNotificationKey, push.Notifications[2].SourceNotificationKey);
+        Assert.Equal(3, push.Notifications.Count);
+    }
+
+    [Fact]
+    public async Task Worker_does_not_replay_read_or_no_longer_authorized_mentions()
+    {
+        await using var fixture = await CommentFixture.CreateAsync();
+        var shipment = await fixture.AddShipmentAsync();
+        await fixture.Service.PostAsync(shipment.Id, new("Read this @two"), fixture.Admin);
+        var recipient = fixture.Access(2, "TEST\\two", "Person Two", canEdit: false, teamAccess: true);
+        await fixture.Service.MarkAllNotificationsReadAsync(recipient);
+        await fixture.Service.PostAsync(shipment.Id, new("Access will change @two"), fixture.Admin);
+        shipment.AssignedGroupId = 20;
+        await fixture.Db.SaveChangesAsync();
+
+        var push = new RecordingPushPublisher(_ => true);
+        await using var services = fixture.CreateDeliveryServices(push);
+        using var signal = new QualityMentionDeliverySignal();
+        using var worker = CreateWorker(services, signal);
+        Assert.Equal(0, await worker.PublishPendingAsync());
+        Assert.Empty(push.Notifications);
+    }
+
+    private static QualityPortalPushBridgeWorker CreateWorker(ServiceProvider services, QualityMentionDeliverySignal signal) =>
+        new(services.GetRequiredService<IServiceScopeFactory>(), Options.Create(new PortalPushOptions()), TimeProvider.System,
+            signal, NullLogger<QualityPortalPushBridgeWorker>.Instance, new TestEnvironment());
+
+    [Theory]
+    [InlineData(HttpStatusCode.Accepted, """{"notificationId":42}""", true)]
+    [InlineData(HttpStatusCode.Accepted, """{"notificationId":0}""", false)]
+    [InlineData(HttpStatusCode.Accepted, "<html>Unexpected proxy response</html>", false)]
+    [InlineData(HttpStatusCode.OK, """{"notificationId":42}""", false)]
+    [InlineData(HttpStatusCode.Unauthorized, "", false)]
+    public async Task Publisher_only_confirms_delivery_on_a_valid_Portal_receipt(
+        HttpStatusCode status, string response, bool delivered)
+    {
+        using var client = new HttpClient(new ReceiptHandler(status, response));
+        var publisher = new PortalPushNotificationPublisher(client,
+            Options.Create(new PortalPushOptions
+            {
+                Enabled = true,
+                BaseUrl = "https://example.test",
+                ProducerKey = "test-key"
+            }),
+            NullLogger<PortalPushNotificationPublisher>.Instance, new TestEnvironment());
+        Assert.Equal(delivered, await publisher.PublishAsync(new(
+            "quality-mention-42", "TEST\\two", "Quality mention", "@two needs review", "/#/shipping-status")));
+    }
+
+    private sealed class ReceiptHandler(HttpStatusCode status, string response) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Assert.Equal("/api/push/producers/quality-assurance/notifications", request.RequestUri!.AbsolutePath);
+            Assert.Equal("test-key", Assert.Single(request.Headers.GetValues("X-Arda-Push-Key")));
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(response) });
+        }
     }
 
     [Fact]
@@ -195,7 +283,7 @@ public sealed class QualityShipmentCommentServiceTests
         private CommentFixture(
             SqliteConnection connection,
             QualityAssuranceDbContext db,
-            IArdaPushNotificationPublisher? pushPublisher)
+            IQualityMentionDeliverySignal? signal)
         {
             this.connection = connection;
             Db = db;
@@ -204,7 +292,7 @@ public sealed class QualityShipmentCommentServiceTests
                 db,
                 directory,
                 new QualityTeamService(db, directory),
-                pushPublisher);
+                signal);
             Admin = Access(99, "TEST\\admin", "Quality Admin", canEdit: true, viewAll: true);
         }
 
@@ -213,7 +301,7 @@ public sealed class QualityShipmentCommentServiceTests
         public QualityAssuranceAccessProfile Admin { get; }
 
         public static async Task<CommentFixture> CreateAsync(
-            IArdaPushNotificationPublisher? pushPublisher = null)
+            IQualityMentionDeliverySignal? signal = null)
         {
             var connection = new SqliteConnection("Data Source=:memory:");
             await connection.OpenAsync();
@@ -235,8 +323,17 @@ public sealed class QualityShipmentCommentServiceTests
                 ]
             });
             await db.SaveChangesAsync();
-            return new CommentFixture(connection, db, pushPublisher);
+            return new CommentFixture(connection, db, signal);
         }
+
+        public ServiceProvider CreateDeliveryServices(IArdaPushNotificationPublisher publisher) =>
+            new ServiceCollection()
+                .AddDbContext<QualityAssuranceDbContext>(options => options.UseSqlite(connection))
+                .AddSingleton<IQualityAssuranceAccessStore>(directory)
+                .AddSingleton(publisher)
+                .AddScoped<QualityTeamService>()
+                .AddScoped<QualityShipmentCommentService>()
+                .BuildServiceProvider();
 
         public async Task<QualityShipment> AddShipmentAsync(string? comments = null, int? assignedUserId = 99)
         {
@@ -307,15 +404,9 @@ public sealed class QualityShipmentCommentServiceTests
         }
     }
 
-    private sealed class RecordingPushPublisher : IArdaPushNotificationPublisher
+    private sealed class RecordingPushPublisher(Func<ArdaPushNotificationRequest, bool> accept) : IArdaPushNotificationPublisher
     {
-        private readonly bool accepted;
-
-        public RecordingPushPublisher(bool accepted = true)
-        {
-            this.accepted = accepted;
-        }
-
+        public Func<ArdaPushNotificationRequest, bool> Accept { get; set; } = accept;
         public List<ArdaPushNotificationRequest> Notifications { get; } = [];
 
         public Task<bool> PublishAsync(
@@ -323,8 +414,27 @@ public sealed class QualityShipmentCommentServiceTests
             CancellationToken cancellationToken = default)
         {
             Notifications.Add(notification);
-            return Task.FromResult(accepted);
+            return Task.FromResult(Accept(notification));
         }
+    }
+
+    private sealed class RecordingSignal : IQualityMentionDeliverySignal
+    {
+        public int Count { get; private set; }
+        public Action? OnWake { get; set; }
+        public void Wake()
+        {
+            Count++;
+            OnWake?.Invoke();
+        }
+    }
+
+    private sealed class TestEnvironment : IHostEnvironment
+    {
+        public string EnvironmentName { get; set; } = Environments.Production;
+        public string ApplicationName { get; set; } = "Quality tests";
+        public string ContentRootPath { get; set; } = string.Empty;
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
     }
 
     private sealed class TestAccessStore : IQualityAssuranceAccessStore

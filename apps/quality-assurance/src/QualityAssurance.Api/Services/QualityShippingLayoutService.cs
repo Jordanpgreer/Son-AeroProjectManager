@@ -23,6 +23,7 @@ public sealed class QualityShippingLayoutService(QualityAssuranceDbContext db)
         Column("quantity", 90, NarrowestColumnWidth, 480),
         Column("dollarValue", 125, NarrowestColumnWidth, 480),
         Column("shipDate", 135, NarrowestColumnWidth, 480),
+        Column("shippedAt", 125, NarrowestColumnWidth, 480),
         Column("holdReason", 235, NarrowestColumnWidth, 640),
         Column("sourceRequestedDate", 130, NarrowestColumnWidth, 480),
         Column("action", 255, NarrowestColumnWidth, 640, required: true),

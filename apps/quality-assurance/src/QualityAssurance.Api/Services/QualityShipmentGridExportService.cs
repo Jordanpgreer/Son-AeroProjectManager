@@ -61,7 +61,7 @@ public sealed class QualityShipmentGridExportService(QualityShipmentService ship
         {
             var sheetColumn = sheet.Column(column.index + 1);
             if (column.value.Key == "dollarValue") sheetColumn.Style.NumberFormat.Format = "\"$\"#,##0.00";
-            if (column.value.Key is "qaArrivalDate" or "shipDate" or "sourceRequestedDate")
+            if (column.value.Key is "qaArrivalDate" or "shipDate" or "shippedAt" or "sourceRequestedDate")
                 sheetColumn.Style.DateFormat.Format = "mmm d, yyyy";
             if (column.value.Key == "lastWorkedAt") sheetColumn.Style.DateFormat.Format = "mmm d, yyyy h:mm AM/PM";
         }
@@ -91,6 +91,7 @@ public sealed class QualityShipmentGridExportService(QualityShipmentService ship
         Add("quantity", "Quantity");
         Add("dollarValue", "Dollar Value");
         Add("shipDate", "Ship By");
+        if (visible.Contains("shipDate")) columns.Add(new ExportColumn("shippedAt", "Ship Date"));
         Add("holdReason", "Hold Reason");
         Add("sourceRequestedDate", "Source Scheduled");
         if (visible.Contains("nextAction")
@@ -120,6 +121,7 @@ public sealed class QualityShipmentGridExportService(QualityShipmentService ship
             case "quantity" when row.Quantity.HasValue: cell.Value = row.Quantity.Value; break;
             case "dollarValue" when row.DollarValue.HasValue: cell.Value = row.DollarValue.Value; break;
             case "shipDate" when row.ShipDate.HasValue: cell.Value = row.ShipDate.Value.ToDateTime(TimeOnly.MinValue); break;
+            case "shippedAt" when row.ShippedAt.HasValue: cell.Value = row.ShippedAt.Value.LocalDateTime.Date; break;
             case "holdReason": cell.Value = row.HoldReason ?? string.Empty; break;
             case "sourceRequestedDate" when row.SourceRequestedDate.HasValue: cell.Value = row.SourceRequestedDate.Value.ToDateTime(TimeOnly.MinValue); break;
             case "action": cell.Value = row.AssignedDisplayName ?? row.AssignedGroupName ?? row.NextAction ?? "Unassigned"; break;

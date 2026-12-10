@@ -109,7 +109,8 @@ export default function Dashboard({ user, reloadKey, onOpenShipment }: { user: Q
   function accepted(shipment: Shipment) {
     setSelectedShipment(shipment)
     setQueueFilter('open')
-    if (shipment.assignedUserId) setSelectedTeam(shipment.assignedUserId)
+    if (!data?.canViewTeam) setSelectedTeam(null)
+    else if (shipment.assignedUserId) setSelectedTeam(shipment.assignedUserId)
     else if (shipment.assignedGroupId) setSelectedTeam('group')
     else setSelectedTeam('unassigned')
     setRequestedPage(1)
@@ -181,7 +182,7 @@ export default function Dashboard({ user, reloadKey, onOpenShipment }: { user: Q
           </article>
         )}
       </section>
-      {selectedShipment && <DashboardShipmentQuickView shipment={selectedShipment} fields={data.fields} canViewAssignment={data.canViewAssignment} canAssign={canRunQualityAction(user, 'assignment-changed', data.canAssign)} onClose={() => setSelectedShipment(null)} onOpen={onOpenShipment ? () => onOpenShipment(selectedShipment) : undefined} onSaved={accepted} />}
+      {selectedShipment && <DashboardShipmentQuickView shipment={selectedShipment} fields={data.fields} canViewAssignment={data.canViewAssignment} canAssign={!selectedShipment.isShipped && canRunQualityAction(user, 'assignment-changed', data.canAssign || selectedShipment.canClaim === true)} onClose={() => setSelectedShipment(null)} onOpen={onOpenShipment ? () => onOpenShipment(selectedShipment) : undefined} onSaved={accepted} />}
     </div>
   )
 }

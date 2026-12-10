@@ -25,7 +25,8 @@ public sealed partial class QualityWorkflowService
     // Called only after the native action's permission, record access, and version checks.
     // Mutations and the execution audit are committed by the enclosing shipment transaction.
     public async Task<bool> ApplyAsync(
-        string trigger, QualityShipment shipment, QualityAssuranceAccessProfile actor, CancellationToken cancellationToken)
+        string trigger, QualityShipment shipment, QualityAssuranceAccessProfile actor, CancellationToken cancellationToken,
+        bool preserveAssignment = false)
     {
         var workflow = await db.Workflows.AsNoTracking().SingleOrDefaultAsync(
             item => item.Module == QualityWorkflowGraphEngine.Module, cancellationToken);
@@ -36,6 +37,7 @@ public sealed partial class QualityWorkflowService
             shipment.AssignedGroupId, actor.Groups.Select(group => group.Id).ToList()));
         if (outcome.Outcome == "no-trigger") return false;
         if (outcome.Outcome == "blocked") throw new UnauthorizedAccessException(outcome.Message);
+        if (preserveAssignment) return true;
         var oldAssignment = Assignment(shipment);
         if (outcome.Outcome == "route")
         {
@@ -87,7 +89,8 @@ public sealed partial class QualityWorkflowService
             shipment.IsOperationalTeamAssignment = true;
             shipment.LegacyAssigneeTag = null;
             shipment.NextAction = selected?.DisplayName ?? team.Name;
-            if (selected is not null)
+            if (selected is not null && !shipment.IsShipped
+                && !string.Equals(shipment.Status, "Ready to Ship", StringComparison.OrdinalIgnoreCase))
                 shipment.Status = QualityShipmentStatusRules.ForAssignedGroup(team.Name)
                     ?? shipment.Status;
         }

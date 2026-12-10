@@ -122,6 +122,9 @@ public sealed partial class QualityWorkflowService(
         {
             if (node.Type == "trigger" && node.AllowedGroupIds?.Any(id => allGroups.All(group => group.Id != id)) == true)
                 issues.Add(new(node.Id, "A trigger access group no longer exists."));
+            if (node.Type == "condition" && node.Field == "assignedTeam"
+                && (!int.TryParse(node.Value, out var teamId) || options.Groups.All(group => group.Id != teamId)))
+                issues.Add(new(node.Id, "Select an active Quality team to match."));
             if (node.Type != "route") continue;
             if (options.Groups.All(group => group.Id != node.TargetGroupId))
                 issues.Add(new(node.Id, "Select an active Quality team for this queue."));
