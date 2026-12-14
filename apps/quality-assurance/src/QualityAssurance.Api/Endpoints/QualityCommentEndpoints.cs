@@ -76,6 +76,14 @@ public static class QualityCommentEndpoints
             .RequireAuthorization(QualityAssurancePermissions.ShipmentsView)
             .RequireAuthorization(QualityAssurancePermissions.CommentsView);
 
+        api.MapPost("/notifications/{notificationId:long}/dismiss", DismissNotificationAsync)
+            .RequireAuthorization(QualityAssurancePermissions.ShipmentsView)
+            .RequireAuthorization(QualityAssurancePermissions.CommentsView);
+
+        api.MapPost("/notifications/dismiss-all", DismissAllNotificationsAsync)
+            .RequireAuthorization(QualityAssurancePermissions.ShipmentsView)
+            .RequireAuthorization(QualityAssurancePermissions.CommentsView);
+
         return api;
     }
 
@@ -115,6 +123,36 @@ public static class QualityCommentEndpoints
         }
 
         await comments.MarkAllNotificationsReadAsync(Access(context), cancellationToken);
+        return Results.NoContent();
+    }
+
+    public static async Task<IResult> DismissNotificationAsync(
+        long notificationId,
+        HttpRequest request,
+        HttpContext context,
+        QualityShipmentCommentService comments,
+        CancellationToken cancellationToken)
+    {
+        if (!QualityRequestIntegrity.IsTrustedAjaxRequest(request))
+            return Results.BadRequest(new ErrorDto("UntrustedMutationRequest",
+                "Notification changes must be submitted from the Quality Assurance application."));
+
+        return await comments.DismissNotificationAsync(notificationId, Access(context), cancellationToken)
+            ? Results.NoContent()
+            : Results.NotFound();
+    }
+
+    public static async Task<IResult> DismissAllNotificationsAsync(
+        HttpRequest request,
+        HttpContext context,
+        QualityShipmentCommentService comments,
+        CancellationToken cancellationToken)
+    {
+        if (!QualityRequestIntegrity.IsTrustedAjaxRequest(request))
+            return Results.BadRequest(new ErrorDto("UntrustedMutationRequest",
+                "Notification changes must be submitted from the Quality Assurance application."));
+
+        await comments.DismissAllNotificationsAsync(Access(context), cancellationToken);
         return Results.NoContent();
     }
 

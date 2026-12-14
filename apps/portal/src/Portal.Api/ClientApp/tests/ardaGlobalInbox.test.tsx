@@ -69,17 +69,22 @@ afterEach(async () => {
 })
 
 describe('global Arda inbox', () => {
-  it('keeps Quality mentions in the one bell during a Portal outage', async () => {
+  it('keeps an opened Quality mention in the one bell until dismissed during a Portal outage', async () => {
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Portal offline')))
-    const opened = vi.fn()
+    let dismissed = false
     const mention = {
       id: 7, shipmentId: 14, isShipped: false, actorDisplayName: 'Alex', bodyPreview: 'Please review',
       createdAt: '2026-12-10T12:00:00Z', readAt: null, publishedToPortal: false,
     }
-    const supplement = createQualityInboxSupplement(async <T,>(path: string) => {
-      if (path === '/api/notifications') return [mention] as T
-      if (path !== '/api/notifications/7/read') throw new Error(`Unexpected request: ${path}`)
+    const opened = vi.fn(() => {
+      // Shipping Status marks the mention read once it consumes the shipment link.
       Object.assign(mention, { readAt: '2026-12-10T12:01:00Z' })
+      window.dispatchEvent(new Event('arda:inbox-updated'))
+    })
+    const supplement = createQualityInboxSupplement(async <T,>(path: string, init?: RequestInit) => {
+      if (path === '/api/notifications') return (dismissed ? [] : [mention]) as T
+      if (path !== '/api/notifications/7/dismiss' || init?.method !== 'POST') throw new Error(`Unexpected request: ${path}`)
+      dismissed = true
       return undefined as T
     }, opened)
     await mount(supplement)
@@ -91,8 +96,44 @@ describe('global Arda inbox', () => {
     await act(async () => link!.click())
     expect(opened).toHaveBeenCalledWith(14, false, 7)
     await openInbox()
+    expect(document.querySelector('.arda-global-inbox__list')?.textContent).toContain('Alex mentioned you')
+    expect(document.querySelector('.arda-global-inbox__unread-dot')).toBeNull()
+    expect(document.querySelector('.arda-global-navigation__inbox-trigger')?.classList.contains('has-unread')).toBe(false)
+    expect(dismissed).toBe(false)
     await act(async () => document.querySelector<HTMLButtonElement>('.arda-global-inbox__dismiss')!.click())
+    expect(dismissed).toBe(true)
     expect(document.querySelector('.arda-global-inbox__list')).toBeNull()
+    expect(document.querySelector('.arda-global-navigation__inbox-count')).toBeNull()
+  })
+
+  it('clears opened and unread Quality mentions together with the Portal inbox', async () => {
+    let portalCleared = false
+    let qualityCleared = false
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith('/clear') && init?.method === 'POST') {
+        portalCleared = true
+        return { ok: true, status: 204 }
+      }
+      return portalCleared ? inboxResponse([], 0) : inboxResponse([projectMention], 1)
+    }))
+    const mention = {
+      id: 7, shipmentId: 14, isShipped: false, actorDisplayName: 'Alex', bodyPreview: 'Please review',
+      createdAt: '2026-12-10T12:00:00Z', readAt: null, publishedToPortal: false,
+    }
+    const supplement = createQualityInboxSupplement(async <T,>(path: string, init?: RequestInit) => {
+      if (path === '/api/notifications') return (qualityCleared ? [] :
+        [mention, { ...mention, id: 8, readAt: mention.createdAt }]) as T
+      if (path !== '/api/notifications/dismiss-all' || init?.method !== 'POST') throw new Error(`Unexpected request: ${path}`)
+      qualityCleared = true
+      return undefined as T
+    }, vi.fn())
+    await mount(supplement)
+    await openInbox()
+    expect(document.querySelectorAll('.arda-global-inbox__list li')).toHaveLength(3)
+    expect(document.querySelector('.arda-global-navigation__inbox-count')?.textContent).toBe('2')
+    await act(async () => document.querySelector<HTMLButtonElement>('.arda-global-inbox__clear')!.click())
+    expect(qualityCleared && portalCleared).toBe(true)
+    expect(document.querySelector('.arda-global-inbox__empty')?.textContent).toContain('caught up')
     expect(document.querySelector('.arda-global-navigation__inbox-count')).toBeNull()
   })
 

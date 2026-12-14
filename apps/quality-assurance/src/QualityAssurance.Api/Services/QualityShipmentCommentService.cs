@@ -163,7 +163,7 @@ public sealed partial class QualityShipmentCommentService(
                 db.MentionNotifications.AsNoTracking(),
                 access,
                 await teams.GetContextAsync(access.UserId, cancellationToken))
-            .Where(notification => notification.RecipientUserId == access.UserId);
+            .Where(notification => notification.RecipientUserId == access.UserId && notification.DismissedAt == null);
         if (unreadOnly) query = query.Where(notification => notification.ReadAt == null);
         return await query
             // IDs are assigned in creation order and remain sortable on both

@@ -23,17 +23,25 @@ test('matching copies count once without losing other Portal notifications', () 
   assert.equal(qualityMentionId(project), null)
 })
 
-test('read and dismissed mentions do not reappear in a healthy inbox', () => {
+test('opening an unpublished mention keeps it visible without counting it as unread', () => {
   const readAt = '2026-12-10T12:05:00Z'
   const readLocal = toQualityInboxItem({ ...mention, readAt })
+  const empty = { items: [], unreadCount: 0 }
+  const readPage = { items: [readLocal], unreadCount: 0 }
+  assert.deepEqual(mergeQualityInbox(empty, [readLocal]), readPage)
+  assert.deepEqual(mergeQualityInbox(null, [readLocal]), readPage)
+  const second = toQualityInboxItem({ ...mention, id: 8 })
+  assert.deepEqual(mergeQualityInbox(null, [readLocal, second]).unreadCount, 1)
+  const merged = mergeQualityInbox({ items: [portalCopy], unreadCount: 1 }, [readLocal])
+  assert.deepEqual(merged, { items: [{ ...portalCopy, readAt }], unreadCount: 0 })
+})
+
+test('a healthy Portal owns published mentions and their dismissals', () => {
   const published = toQualityInboxItem({ ...mention, publishedToPortal: true })
   const empty = { items: [], unreadCount: 0 }
-  assert.deepEqual(mergeQualityInbox(empty, [published, readLocal]), empty)
+  assert.deepEqual(mergeQualityInbox(empty, [published]), empty)
+  assert.deepEqual(mergeQualityInbox(empty, [{ ...published, readAt: mention.createdAt }]), empty)
   assert.deepEqual(mergeQualityInbox(null, [published]), { items: [published], unreadCount: 1 })
-  assert.deepEqual(mergeQualityInbox(null, [readLocal]), empty)
-  const merged = mergeQualityInbox({ items: [portalCopy], unreadCount: 1 }, [readLocal])
-  assert.equal(merged.items[0].readAt, readAt)
-  assert.equal(merged.unreadCount, 0)
 })
 
 test('supplement opens through the shipment drawer and clears the appropriate Quality copy', async () => {
@@ -49,5 +57,5 @@ test('supplement opens through the shipment drawer and clears the appropriate Qu
   await supplement.dismiss(portalCopy)
   await supplement.dismiss(project)
   await supplement.dismiss()
-  assert.deepEqual(paths, ['/api/notifications', '/api/notifications/7/read', '/api/notifications/read-all'])
+  assert.deepEqual(paths, ['/api/notifications', '/api/notifications/7/dismiss', '/api/notifications/dismiss-all'])
 })

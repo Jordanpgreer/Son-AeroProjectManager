@@ -18,7 +18,7 @@ using SonAero.Platform.Security;
 
 namespace QualityAssurance.Tests;
 
-public sealed class QualityShipmentCommentServiceTests
+public sealed partial class QualityShipmentCommentServiceTests
 {
     [Fact]
     public async Task Migration_backfills_the_previous_comments_field_into_the_thread()

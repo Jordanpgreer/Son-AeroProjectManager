@@ -137,6 +137,9 @@ namespace QualityAssurance.Api.Data.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<DateTimeOffset?>("DismissedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateTimeOffset?>("PortalPushPublishedAt")
                         .HasColumnType("datetimeoffset");
 

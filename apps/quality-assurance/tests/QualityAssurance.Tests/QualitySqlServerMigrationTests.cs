@@ -22,7 +22,8 @@ public sealed class QualitySqlServerMigrationTests
         "20260910165911_AddQualityWorkflows",
         "20261013090000_AddQualityShipmentLineItemNumbers",
         "20261015120000_ConvertQualityShipmentLineItemNumbersToString",
-        "20261015130000_SeparateQualityOperationalTeams"
+        "20261015130000_SeparateQualityOperationalTeams",
+        "20261214120000_AddQualityMentionDismissal"
     ];
 
     [Fact]

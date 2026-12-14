@@ -65,7 +65,8 @@ export function mergeQualityInbox(portal: ArdaInboxPage | null, local: ArdaInbox
     return item
   })
   const fallback = local.filter((item): item is QualityInboxItem => {
-    if (!localMention(item) || item.readAt) return false
+    // Quality omits dismissed rows. Opened mentions stay visible even before Portal delivery.
+    if (!localMention(item)) return false
     const id = qualityMentionId(item)
     if (id === null || represented.has(id)) return false
     // If Portal is healthy, its inbox owns published rows and their dismissals.
@@ -73,7 +74,7 @@ export function mergeQualityInbox(portal: ArdaInboxPage | null, local: ArdaInbox
   })
   const items = [...portalItems, ...fallback]
     .sort((left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt))
-  return { items, unreadCount: Math.max(0, unreadCount) + fallback.length }
+  return { items, unreadCount: Math.max(0, unreadCount) + fallback.filter(item => !item.readAt).length }
 }
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>
@@ -94,7 +95,7 @@ export function createQualityInboxSupplement(
     dismiss: async (item) => {
       const id = item ? qualityMentionId(item) : null
       if (item && id === null) return
-      await request<void>(item ? `/api/notifications/${id}/read` : '/api/notifications/read-all', {
+      await request<void>(item ? `/api/notifications/${id}/dismiss` : '/api/notifications/dismiss-all', {
         method: 'POST', signal: AbortSignal.timeout(5_000),
       })
     },

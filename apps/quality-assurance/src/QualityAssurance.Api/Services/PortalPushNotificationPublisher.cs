@@ -149,7 +149,8 @@ public sealed class QualityPortalPushBridgeWorker(
         var publisher = scope.ServiceProvider.GetRequiredService<IArdaPushNotificationPublisher>();
         var comments = scope.ServiceProvider.GetRequiredService<QualityShipmentCommentService>();
         var queue = db.MentionNotifications.AsNoTracking()
-            .Where(notification => notification.PortalPushPublishedAt == null && notification.ReadAt == null);
+            .Where(notification => notification.PortalPushPublishedAt == null
+                && notification.ReadAt == null && notification.DismissedAt == null);
         var pending = await ReadBatchAsync(cursor);
         if (pending.Count == 0 && cursor != 0)
         {
