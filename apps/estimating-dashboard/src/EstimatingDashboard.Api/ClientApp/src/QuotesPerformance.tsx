@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, CircleCheck, Clock3, FileText } from 'lucide-react'
+import { CalendarDays, CalendarOff, ChevronDown, CircleCheck, Clock3, FileText, UserRound } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { currency } from './quoteDashboardFormatting'
 import type { DashboardStats } from './quoteDashboardApi'
@@ -85,8 +85,9 @@ function PerformanceView({ canViewAllQuotes }: { canViewAllQuotes: boolean }) {
   return <div className="qp-view">
     <header className="qp-header">
       {canViewAllQuotes ? <div className="qp-estimator">
+          <UserRound size={16} aria-hidden="true" />
           <h2>{heading}</h2>
-          <ChevronDown size={20} aria-hidden="true" />
+          <ChevronDown size={16} aria-hidden="true" />
           <select aria-label="Performance estimator" value={selection} onChange={event => {
             setSelection(event.target.value)
             setRevision(previous => previous + 1)
@@ -218,13 +219,12 @@ function PerformanceCharts({ stats, monthly }: { stats: PerformanceStats; monthl
           </dd>
         </>}
       </div>
-      <div className="qp-metric">
-        <dt><FileText size={16} aria-hidden="true" />Current workload</dt>
+      <div className="qp-metric qp-current">
+        <dt><FileText size={16} aria-hidden="true" />Current workload <span>As of today</span></dt>
         <dd>
           <strong>{stats.activeCount.toLocaleString()}</strong><span className="qp-unit">active</span>
           <span className={stats.overdueCount > 0 ? 'qp-overdue' : 'qp-unit'}>{stats.overdueCount.toLocaleString()} overdue</span>
         </dd>
-        <dd className="qp-coverage">As of today</dd>
       </div>
     </dl>
     <div className="qp-charts">
@@ -250,18 +250,14 @@ function PerformanceCharts({ stats, monthly }: { stats: PerformanceStats; monthl
       <section className="qp-card qp-outcomes">
         <h3>Quote outcomes</h3>
         <p className="qp-chart-subtitle">{monthly ? 'By quote close date' : 'All won and lost quotes'}</p>
-        <dl className="qp-bars" style={{ '--qp-count-width': `${chartMaximum.toLocaleString().length}ch` } as CSSProperties}>
-          <Outcome label="Won" count={stats.wonCount} maximum={chartMaximum} />
-          <Outcome label="Lost" count={stats.lostCount} maximum={chartMaximum} />
-        </dl>
-        <dl className="qp-values">
-          <div><dt>Won value</dt><dd>{currency(stats.wonTotalValue)}</dd></div>
-          <div><dt>Lost value</dt><dd>{currency(stats.lostTotalValue)}</dd></div>
+        <dl className="qp-bars">
+          <Outcome label="Won" count={stats.wonCount} value={stats.wonTotalValue} maximum={chartMaximum} />
+          <Outcome label="Lost" count={stats.lostCount} value={stats.lostTotalValue} maximum={chartMaximum} />
         </dl>
       </section>
     </div>
     <section className="qp-missing-dates" aria-label="Missing dates across all time">
-      <h3>Missing dates <span>All time</span></h3>
+      <h3><CalendarOff size={16} aria-hidden="true" /> Missing dates <span>All time</span></h3>
       <dl>
         <div><dt>Completed quotes missing a completion date</dt><dd>{stats.missingCompletionDateCount.toLocaleString()}</dd></div>
         <div><dt>Won or lost quotes missing a close date</dt><dd>{stats.missingOutcomeDateCount.toLocaleString()}</dd></div>
@@ -270,12 +266,13 @@ function PerformanceCharts({ stats, monthly }: { stats: PerformanceStats; monthl
   </>
 }
 
-function Outcome({ label, count, maximum }: { label: 'Won' | 'Lost'; count: number; maximum: number }) {
+function Outcome({ label, count, value, maximum }: { label: 'Won' | 'Lost'; count: number; value: number; maximum: number }) {
   return <div className="qp-outcome" data-series={label.toLowerCase()}>
     <dt>{label}</dt>
-    <dd style={{ '--qp-count-share': count / maximum } as CSSProperties}>
-      <span className="qp-outcome-track" aria-hidden="true"><span /></span>
+    <dd>
       <strong>{count.toLocaleString()}</strong>
+      <span className="qp-outcome-track" aria-hidden="true" style={{ '--qp-count-share': count / maximum } as CSSProperties}><span /></span>
     </dd>
+    <dd className="qp-total"><span>{label} value</span>{currency(value)}</dd>
   </div>
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using EstimatingDashboard.Api.Auth;
 using EstimatingDashboard.Api.Dtos;
 using EstimatingDashboard.Api.Models;
+using EstimatingDashboard.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace EstimatingDashboard.Tests;
@@ -186,6 +187,24 @@ public sealed partial class EstimatingQuoteWorkflowServiceTests
         var empty = await fixture.Service.GetPerformanceAsync(Editor("Casey Lee"), "mine", null, default, month: "2026-09");
         Assert.Null(empty.Stats.AverageCompletionWorkdays);
         Assert.Equal(0, empty.Stats.CompletionSampleSize);
+    }
+
+    [Fact]
+    public async Task New_part_quote_stays_on_unassigned_dashboard_across_pulls_before_it_has_a_part_number()
+    {
+        await using var fixture = await Fixture.CreateAsync(DashboardNow);
+        var importer = new EstimatingHistoryImportService(fixture.Db, new());
+        var quote = EstimatingHistoryImportService.CreateRow(1, "new-part-4427", 4427, "QUOTING", null,
+            "Carlos", "Draft", null, "Unassigned", 0, null, null, null, null, null, 0, null, null,
+            fulcrumQuoteItemsJson: "[]", fulcrumOpWarningsJson: "[]",
+            fulcrumInspectionUpdatedAt: DashboardNow, updateFulcrumInspection: true);
+
+        await importer.ApplyAutomatedAsync([quote], "Fulcrum", "sync", default);
+        var first = Assert.Single((await Dashboard(fixture, scope: "unassigned", search: "#4427")).Records);
+        await importer.ApplyAutomatedAsync([quote], "Fulcrum", "sync", default);
+        var next = Assert.Single((await Dashboard(fixture, scope: "unassigned", search: "#4427")).Records);
+        Assert.Equal(first.Id, next.Id);
+        Assert.Equal("[]", (await fixture.Db.QuoteHistory.AsNoTracking().SingleAsync(q => q.Id == next.Id)).FulcrumQuoteItemsJson);
     }
 
     [Fact]

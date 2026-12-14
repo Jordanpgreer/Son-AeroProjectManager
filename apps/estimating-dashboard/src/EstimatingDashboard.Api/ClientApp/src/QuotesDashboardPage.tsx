@@ -12,6 +12,7 @@ import QuotesPerformance from './QuotesPerformance'
 import './quote-dashboard.css'
 import './quote-dashboard-states.css'
 import './quote-dashboard-view.css'
+import './quotes-workspace.css'
 
 const DASHBOARD_TABS = [
   { id: 'quotes', label: 'Quotes', icon: FileText },
@@ -78,24 +79,28 @@ export default function QuotesDashboardPage({ ownerAccountName, canGenerateQuote
     tabList.current?.querySelectorAll('button')[target]?.focus()
   }
   const total = dashboard.data?.total
-  return <div className="quote-dashboard-page qd-dashboard">
+  return <div className="quote-dashboard-page qd-dashboard quotes-workspace">
     <div className="qd-tabs" role="tablist" aria-label="Quotes dashboard" ref={tabList}>
       {DASHBOARD_TABS.map(({ id, label, icon: Icon }, index) => (
         <button key={id} type="button" id={`${tabId}-${id}-tab`} role="tab" aria-selected={view === id}
           aria-controls={`${tabId}-${id}-panel`} tabIndex={view === id ? 0 : -1}
           onClick={() => setView(id)} onKeyDown={event => moveTabFocus(event, index)}>
-          <Icon size={19} aria-hidden="true" />{label}
+          <Icon size={17} aria-hidden="true" />{label}
         </button>
       ))}
     </div>
     <section className="qd-quote-panel" id={`${tabId}-quotes-panel`} role="tabpanel"
       aria-labelledby={`${tabId}-quotes-tab`} hidden={view !== 'quotes'}>
-      <label className="qd-search">
-        <Search size={20} aria-hidden="true" /><input ref={searchInput} type="search" aria-label="Search part number, quote number, or customer" placeholder="Search part number, quote number, or customer…"
-          value={search} maxLength={200} onChange={event => { setSearch(event.target.value); setPage(1) }} />
-        {search && <button type="button" aria-label="Clear quote search" onClick={() => { setSearch(''); setPage(1); searchInput.current?.focus() }}><X size={15} /></button>}
-      </label>
-      <div className="qd-result-tools">
+      <div className="qd-toolbar">
+        <div className="qd-search">
+          <Search size={17} aria-hidden="true" />
+          <input ref={searchInput} type="search" aria-label="Search part number, quote number, or customer"
+            placeholder="Search quote, part or customer…" value={search} maxLength={200}
+            onChange={event => { setSearch(event.target.value); setPage(1) }} />
+          {search && <button type="button" aria-label="Clear quote search" onClick={() => {
+            setSearch(''); setPage(1); searchInput.current?.focus()
+          }}><X size={15} /></button>}
+        </div>
         <div className="qd-filter-chips">
           <QuoteFilterChip label="Assigned to" icon={UserRound} value={assignedTo} options={assigneeOptions} onChange={next => {
             if (next === assignedTo) return
@@ -109,8 +114,8 @@ export default function QuotesDashboardPage({ ownerAccountName, canGenerateQuote
           }} />
         </div>
         <p role="status">
-          {total === undefined ? dashboard.loading ? 'Loading quotes…' : 'Quotes unavailable' : `${total.toLocaleString()} ${total === 1 ? 'quote' : 'quotes'}`}
-          {' · All time'}
+          <strong>{total === undefined ? dashboard.loading ? 'Loading quotes…' : 'Quotes unavailable' : `${total.toLocaleString()} ${total === 1 ? 'quote' : 'quotes'}`}</strong>
+          <span>All time</span>
         </p>
       </div>
       {dashboard.error && <p className="qd-error" role="alert">{dashboard.error}{dashboard.data && ' Showing the previous results for this view.'}</p>}
