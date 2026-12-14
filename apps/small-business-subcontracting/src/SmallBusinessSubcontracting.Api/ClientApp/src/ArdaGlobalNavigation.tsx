@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import ArdaNotificationInbox from './ArdaNotificationInbox'
+import ArdaNotificationInbox, { type ArdaInboxSupplement } from './ArdaNotificationInbox'
 import { Building2, Calculator, ClipboardCheck, DraftingCompass, FolderKanban, House, ShieldCheck } from 'lucide-react'
 
 /** Entries returned by the permission-filtered Portal /api/apps endpoint. */
@@ -22,6 +22,7 @@ interface ArdaGlobalNavigationProps {
   /** Let the portal show app links behind a compact control on narrow screens. */
   compactWorkspaceMenu?: boolean
   renderNotificationActions?: (id: string) => ReactNode
+  notificationSupplement?: ArdaInboxSupplement
 }
 
 const liveApplicationIds = new Set([
@@ -98,7 +99,7 @@ function moduleIcon(id: string) {
 
 export default function ArdaGlobalNavigation({
   currentApplicationId, hubUrl, applications, currentPages, disabled = false,
-  compactWorkspaceMenu = false, renderNotificationActions,
+  compactWorkspaceMenu = false, renderNotificationActions, notificationSupplement,
 }: ArdaGlobalNavigationProps) {
   const [fetchedApplications, setFetchedApplications] = useState<ArdaNavigationApplication[] | null>(null)
   const [loadFailed, setLoadFailed] = useState(false)
@@ -223,6 +224,6 @@ export default function ArdaGlobalNavigation({
       </a>}
     </nav>}
     <ArdaNotificationInbox currentApplicationId={currentApplicationId} safeHubUrl={safeHubUrl}
-      disabled={disabled} renderItemActions={renderNotificationActions} />
+      disabled={disabled} renderItemActions={renderNotificationActions} supplement={notificationSupplement} />
   </section>
 }

@@ -47,7 +47,6 @@ export interface Shipment {
   parts: ShipmentPart[]
   purchaseOrderNumber: string | null
   customer: string | null
-  taskType: string | null
   quantity: number | null
   dollarValue: number | null
   shipDate: string | null
@@ -229,4 +228,5 @@ export interface QualityMentionNotification {
   bodyPreview: string
   createdAt: string
   readAt: string | null
+  publishedToPortal: boolean
 }

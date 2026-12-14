@@ -3,6 +3,8 @@ import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import ArdaGlobalNavigation from '../src/ArdaGlobalNavigation'
+import { createQualityInboxSupplement } from '../../../../../quality-assurance/src/QualityAssurance.Api/ClientApp/src/qualityInbox'
+import type { ArdaInboxSupplement } from '../src/ArdaNotificationInbox'
 
 interface InboxRow {
   id: string
@@ -34,10 +36,10 @@ let host: HTMLDivElement
 let header: HTMLElement
 let root: Root
 
-async function mount() {
+async function mount(supplement?: ArdaInboxSupplement) {
   await act(async () => {
     root.render(<ArdaGlobalNavigation currentApplicationId="quality-assurance"
-      hubUrl="https://hub.son4l.local/" applications={[]} />)
+      hubUrl="https://hub.son4l.local/" applications={[]} notificationSupplement={supplement} />)
   })
 }
 
@@ -67,6 +69,33 @@ afterEach(async () => {
 })
 
 describe('global Arda inbox', () => {
+  it('keeps Quality mentions in the one bell during a Portal outage', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Portal offline')))
+    const opened = vi.fn()
+    const mention = {
+      id: 7, shipmentId: 14, isShipped: false, actorDisplayName: 'Alex', bodyPreview: 'Please review',
+      createdAt: '2026-12-10T12:00:00Z', readAt: null, publishedToPortal: false,
+    }
+    const supplement = createQualityInboxSupplement(async <T,>(path: string) => {
+      if (path === '/api/notifications') return [mention] as T
+      if (path !== '/api/notifications/7/read') throw new Error(`Unexpected request: ${path}`)
+      Object.assign(mention, { readAt: '2026-12-10T12:01:00Z' })
+      return undefined as T
+    }, opened)
+    await mount(supplement)
+    expect(document.querySelectorAll('.arda-global-navigation__inbox-trigger')).toHaveLength(1)
+    expect(document.querySelector('.arda-global-navigation__inbox-count')?.textContent).toBe('1')
+    await openInbox()
+    const link = document.querySelector<HTMLAnchorElement>('.arda-global-inbox__list a')
+    expect(link?.textContent).toContain('Alex mentioned you')
+    await act(async () => link!.click())
+    expect(opened).toHaveBeenCalledWith(14, false, 7)
+    await openInbox()
+    await act(async () => document.querySelector<HTMLButtonElement>('.arda-global-inbox__dismiss')!.click())
+    expect(document.querySelector('.arda-global-inbox__list')).toBeNull()
+    expect(document.querySelector('.arda-global-navigation__inbox-count')).toBeNull()
+  })
+
   it('places the bell beside a theme switch that appears after navigation mounts', async () => {
     header.remove()
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(inboxResponse([], 0)))

@@ -27,4 +27,5 @@ public sealed record QualityMentionNotificationDto(
     string ActorDisplayName,
     string BodyPreview,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ReadAt);
+    DateTimeOffset? ReadAt,
+    bool PublishedToPortal);

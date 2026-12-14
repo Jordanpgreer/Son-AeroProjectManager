@@ -68,15 +68,12 @@ const EDITABLE_STATUS_OPTIONS = [
 
 const FILTER_STATUS_OPTIONS = [...EDITABLE_STATUS_OPTIONS, 'Ready to Ship']
 
-const TASK_TYPES = ['General', 'Source Inspection', 'FAI Approval', 'Customer Feedback', 'Documentation', 'Final Review']
-
 interface ShipmentDraft {
   status: string
   salesOrderNumber: string
   qaArrivalDate: string
   purchaseOrderNumber: string
   customer: string
-  taskType: string
   shipDate: string
   holdReason: string
   sourceRequestedDate: string
@@ -97,7 +94,7 @@ type ScalarDraftKey = Exclude<keyof ShipmentDraft, 'parts'>
 
 const FIELD_KEYS: ScalarDraftKey[] = [
   'status', 'salesOrderNumber', 'qaArrivalDate', 'purchaseOrderNumber',
-  'customer', 'taskType', 'shipDate', 'holdReason',
+  'customer', 'shipDate', 'holdReason',
   'sourceRequestedDate', 'nextAction', 'comments',
 ]
 
@@ -110,7 +107,6 @@ function draftFor(shipment?: Shipment | null): ShipmentDraft {
     qaArrivalDate: shipment?.qaArrivalDate ?? localToday,
     purchaseOrderNumber: shipment?.purchaseOrderNumber ?? '',
     customer: shipment?.customer ?? '',
-    taskType: shipment?.taskType ?? 'General',
     shipDate: shipment?.shipDate ?? '',
     holdReason: shipment?.holdReason ?? '',
     sourceRequestedDate: shipment?.sourceRequestedDate ?? '',
@@ -362,7 +358,6 @@ function ShipmentForm({
       const parts = partValues(draft)
       if (creating) {
         const body: Record<string, unknown> = Object.fromEntries(FIELD_KEYS
-          .filter((key) => key !== 'taskType')
           .map((key) => [key, fieldValue(draft, key)]))
         const firstPart = parts[0]
         Object.assign(body, {
@@ -431,7 +426,6 @@ function ShipmentForm({
           {error && <p className="notice error"><AlertTriangle size={16} />{error}</p>}
           <div className="form-grid">
             {canUse('status') && <label><span>Status</span><select value={draft.status} onChange={(event) => update('status', event.target.value)}>{!EDITABLE_STATUS_OPTIONS.includes(draft.status) && <option value={draft.status} disabled>{draft.status} (system status)</option>}{EDITABLE_STATUS_OPTIONS.map((status) => <option key={status}>{status}</option>)}</select></label>}
-            {!creating && can('taskType') && <label><span>Task Type</span><input list="qa-task-types" value={draft.taskType} onChange={(event) => update('taskType', event.target.value)} /><datalist id="qa-task-types">{TASK_TYPES.map((type) => <option key={type}>{type}</option>)}</datalist></label>}
             {canUse('salesOrderNumber') && <label className={creating ? 'shipper-lookup-field' : undefined}><span>Shipper Number <b className="required-marker" aria-hidden="true">*</b></span><span className="shipper-lookup-control"><input required aria-required="true" readOnly={lookingUp} placeholder="SHP-SO1234-1" value={draft.salesOrderNumber} onChange={(event) => update('salesOrderNumber', event.target.value)} onBlur={() => { if (creating && draft.salesOrderNumber.trim()) update('salesOrderNumber', normalizeShipperNumber(draft.salesOrderNumber)) }} />{creating && <button className="button ghost compact" type="button" disabled={lookingUp || !draft.salesOrderNumber.trim()} onClick={() => void lookupShipment()}>{lookingUp ? 'Checking...' : 'Confirm & pull'}</button>}</span><small>Enter the number after SHP-SO, or paste the complete Fulcrum shipper number.</small></label>}
             {canUse('purchaseOrderNumber') && <label><span>PO Number <b className="required-marker" aria-hidden="true">*</b></span><input required aria-required="true" value={draft.purchaseOrderNumber} onChange={(event) => update('purchaseOrderNumber', event.target.value)} /></label>}
             {canUse('customer') && <label><span>Customer <b className="required-marker" aria-hidden="true">*</b></span><input required aria-required="true" value={draft.customer} onChange={(event) => update('customer', event.target.value)} /></label>}
@@ -588,7 +582,6 @@ function DetailDrawer({
             {shipment.isShipped && visible('shipDate') && <div><dt>Ship Date</dt><dd>{formatShipDate(shipment.shippedAt)}</dd></div>}
             {visible('purchaseOrderNumber') && <div><dt>P.O.</dt><dd>{shipment.purchaseOrderNumber || 'Not set'}</dd></div>}
             {visible('salesOrderNumber') && <div><dt>Shipper Number</dt><dd>{shipment.salesOrderNumber || 'Not set'}</dd></div>}
-            {visible('taskType') && <div><dt>Task Type</dt><dd>{shipment.taskType || 'Not set'}</dd></div>}
             {visible('quantity') && <div><dt>Quantity</dt><dd>{shipment.quantity?.toLocaleString() ?? 'Not set'}</dd></div>}
             {visible('dollarValue') && <div><dt>Dollar Value</dt><dd>{formatCurrency(shipment.dollarValue)}</dd></div>}
             {visible('sourceRequestedDate') && <div><dt>Source Scheduled</dt><dd>{formatDate(shipment.sourceRequestedDate)}</dd></div>}
@@ -664,7 +657,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
     pendingDeepLink.current = deepLink
     if (deepLink.notificationId) {
       void qualityApi<void>(`/api/notifications/${deepLink.notificationId}/read`, { method: 'POST' })
-        .then(() => window.dispatchEvent(new Event('arda:quality-mentions-updated')))
+        .then(() => window.dispatchEvent(new Event('arda:inbox-updated')))
         .catch(() => {
           // The shipment remains directly accessible even if the inbox marker
           // could not be updated. The consumed URL prevents reopen loops.
@@ -767,7 +760,7 @@ export default function ShippingStatus({ user, reloadKey }: { user: QualityAssur
     return () => { active = false }
   }, [status, scope, sortKey, sortDirection, deferredSearch, shipmentStatusFilter, customerFilters, assigneeFilter, reloadKey, refresh, user.permissions, user.workflowRestrictedActions])
 
-  const fields = data?.fields ?? []
+  const fields = useMemo(() => data?.fields.filter((field) => field.key !== 'taskType') ?? [], [data?.fields])
   const canCreate = canRunQualityAction(user, 'shipment-created', user.permissions.includes(PERMISSIONS.create))
   const canEdit = canRunQualityAction(user, 'shipment-updated', fields.some((field) => field.canEdit))
   const canReviewUnassigned = user.permissions.includes(PERMISSIONS.managerReview)

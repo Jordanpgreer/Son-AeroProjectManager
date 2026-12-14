@@ -1,5 +1,5 @@
 import { useArdaSidebar, ArdaSidebarPin } from './ArdaSidebar'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   AlertTriangle,
   LayoutDashboard,
@@ -16,7 +16,7 @@ import type { AppTheme } from './theme'
 import type { QualityAssuranceUser } from './types'
 import { canViewQualityPage, firstAccessibleQualityPage, routeFromHash } from './qualityNavigation'
 import ArdaGlobalNavigation from './ArdaGlobalNavigation'
-import QualityNotificationCenter from './QualityNotificationCenter'
+import { createQualityInboxSupplement } from './qualityInbox'
 
 function defaultHubUrl() {
   const hostname = window.location.hostname.toLowerCase()
@@ -108,6 +108,21 @@ export default function App() {
   }, [])
 
   const userPermissions = user?.permissions ?? []
+  const openShippingShipment = useCallback((shipmentId: number, isShipped: boolean, notificationId?: number) => {
+    if (!canViewQualityPage(userPermissions, 'shipping-status')) return
+    const notificationScope = userPermissions.includes('quality-assurance.shipments.view-all')
+      ? 'all'
+      : userPermissions.includes('quality-assurance.dashboard.team-view') ? 'team' : 'mine'
+    const comments = notificationId ? `&comments=1&notification=${notificationId}` : ''
+    window.location.hash = `#/shipping-status?shipment=${shipmentId}${comments}&scope=${notificationScope}&status=${isShipped ? 'closed' : 'open'}`
+    setRoute('shipping-status')
+    setReloadKey((value) => value + 1)
+  }, [userPermissions])
+  const notificationSupplement = useMemo(() =>
+    !user?.isPreview && canViewQualityPage(userPermissions, 'shipping-status')
+      && userPermissions.includes('quality-assurance.fields.comments.view')
+      ? createQualityInboxSupplement(qualityApi, openShippingShipment) : undefined,
+  [user?.isPreview, userPermissions, openShippingShipment])
   const firstAccessiblePage = firstAccessibleQualityPage(userPermissions)
   const canViewCurrentPage = Boolean(user && canViewQualityPage(userPermissions, route))
   const activeRoute = canViewCurrentPage ? route : firstAccessiblePage ?? route
@@ -153,16 +168,6 @@ export default function App() {
   const page = activeRoute === 'dashboard'
     ? { eyebrow: 'Quality Assurance Module', title: 'Dashboard', description: 'Your workload, due-date risk, and completion performance.' }
     : { eyebrow: 'Quality Operations', title: 'Shipping Status', description: 'Controlled shipment queue, ownership, and completion tracking.' }
-  function openShippingShipment(shipmentId: number, isShipped: boolean, openComments = false) {
-    if (!canViewQualityPage(userPermissions, 'shipping-status')) return
-    const notificationScope = userPermissions.includes('quality-assurance.shipments.view-all')
-      ? 'all'
-      : userPermissions.includes('quality-assurance.dashboard.team-view') ? 'team' : 'mine'
-    const comments = openComments ? '&comments=1' : ''
-    window.location.hash = `#/shipping-status?shipment=${shipmentId}${comments}&scope=${notificationScope}&status=${isShipped ? 'closed' : 'open'}`
-    setRoute('shipping-status')
-    setReloadKey((value) => value + 1)
-  }
 
   return (
     <div className={`qa-shell quality-assurance-app ${sidebarCollapsed ? 'is-sidebar-collapsed' : ''}`}>
@@ -173,6 +178,7 @@ export default function App() {
           currentApplicationId="quality-assurance"
           hubUrl={hubUrl}
           disabled={user.isPreview}
+          notificationSupplement={notificationSupplement}
           currentPages={<>
           <nav aria-label="Quality Assurance pages">
             {canViewQualityPage(userPermissions, 'dashboard') && <a className={`nav-button ${activeRoute === 'dashboard' ? 'active' : ''}`} href="#/dashboard" aria-current={activeRoute === 'dashboard' ? 'page' : undefined} title="Dashboard"><span className="nav-icon"><LayoutDashboard size={17} /></span><span className="nav-label">Dashboard</span></a>}
@@ -199,9 +205,6 @@ export default function App() {
           <div className="topbar-actions">
             <a className="topbar-brand-link" href={hubUrl} target="_top" aria-label="Return to Arda applications" title="Return to Arda applications"><img className="topbar-brand-mark-standard" src="/brand/arda-mark.png" alt="" /><img className="topbar-brand-mark-reversed" src="/brand/arda-mark-reversed.png" alt="" /></a>
             <div className="topbar-identity">
-              {!user.isPreview && canViewQualityPage(userPermissions, 'shipping-status')
-                && userPermissions.includes('quality-assurance.fields.comments.view')
-                && <QualityNotificationCenter key={user.accountName} onOpenShipment={(id, shipped) => openShippingShipment(id, shipped, true)} />}
               <ThemeSwitch theme={theme} onToggleTheme={() => setTheme((current) => current === 'dark' ? 'light' : 'dark')} />
               <div className="user-chip topbar-user-chip" title={`${user.displayName}\n${user.groups.join(', ')}`}><span className="user-copy"><strong>{user.displayName}</strong></span><span className="avatar">{initials(user.displayName)}</span></div>
             </div>

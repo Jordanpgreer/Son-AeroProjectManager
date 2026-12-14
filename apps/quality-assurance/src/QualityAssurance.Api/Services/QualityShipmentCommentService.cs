@@ -180,7 +180,8 @@ public sealed partial class QualityShipmentCommentService(
                 notification.ActorDisplayName,
                 notification.BodyPreview,
                 notification.CreatedAt,
-                notification.ReadAt))
+                notification.ReadAt,
+                notification.PortalPushPublishedAt != null))
             .ToListAsync(cancellationToken);
     }
 
